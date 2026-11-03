@@ -403,6 +403,7 @@
   border-radius: 1px 0 6px 0;
   background: var(--signer);
   color: #fff;
+  font-size: var(--label);
   font-weight: 650;
   line-height: 1.3;
 }
@@ -426,6 +427,37 @@
 .sign-spot.todo {
   outline-style: dashed;
   background: color-mix(in srgb, #ffd43b 18%, transparent);
+}
+.sign-spot-hit {
+  display: none;
+}
+.sig-bar-actions {
+  display: contents;
+}
+
+/* Touch screens: every spot is at least a fingertip (44px) to hit, however far out the page is zoomed. */
+@media (pointer: coarse) {
+  .sign-spot-hit {
+    display: block;
+    position: absolute;
+    padding: 0;
+    border: 0;
+    background: none;
+    pointer-events: auto;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .sign-spot-hit.off {
+    pointer-events: none;
+  }
+  .sign-spot.sign::before,
+  .sign-spot-hit::before {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc(50% - 22px));
+  }
+  .sign-spot.sign span {
+    font-size: max(12px, var(--label));
+  }
 }
 
 /* Signing services */
@@ -519,4 +551,159 @@
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+/* Pinching zooms the document (see Viewer), not the whole page with the bar on it. */
+:root[data-link] .viewer {
+  touch-action: pan-x pan-y;
+}
+
+/* Phones: the signing bar sits under the document with buttons a thumb can hit. */
+@media (max-width: 640px) {
+  .link-app .main {
+    flex-direction: column;
+  }
+  .link-app .signing-bar {
+    position: static;
+    transform: none;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    max-width: none;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    box-shadow: 0 -6px 18px rgb(0 0 0 / 0.08);
+    font-size: 14px;
+  }
+  .link-app .signing-bar.tone-active {
+    border-top-color: color-mix(in srgb, var(--signer) 50%, var(--border));
+  }
+  .link-app .signing-bar > span {
+    flex: 1;
+    min-width: 0;
+    white-space: normal;
+  }
+  .link-app .sig-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  .link-app .sig-bar-actions .sig-bar-btn {
+    flex: 1;
+    justify-content: center;
+    height: 44px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+  .link-app .sig-bar-actions .sig-bar-link {
+    order: -1;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+  .link-app .sig-bar-x {
+    display: none;
+  }
+  .link-app .page-nav {
+    bottom: 10px;
+  }
+  :root[data-link] .toasts {
+    top: calc(var(--header-h) + 10px);
+    bottom: auto;
+  }
+  .link-status {
+    place-items: start center;
+    padding: 14vh 14px 24px;
+  }
+  .link-card {
+    padding: 28px 20px 24px;
+  }
+  .link-card .btn {
+    height: 44px;
+    font-size: 15px;
+  }
+}
+
+/* Dialogs on a phone: sheets from the bottom; the signature dialog takes the whole screen. */
+@media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
+  :root[data-link] .modal-backdrop {
+    padding: 0;
+    place-items: end stretch;
+  }
+  :root[data-link] .modal {
+    width: 100% !important;
+    max-height: 100%;
+    border-width: 1px 0 0;
+    border-radius: 16px 16px 0 0;
+    animation-name: sheet-in;
+  }
+  :root[data-link] .modal-foot {
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  }
+  :root[data-link] .modal-foot .spacer {
+    display: none;
+  }
+  :root[data-link] .modal-foot .btn {
+    flex: 1;
+    height: 44px;
+    font-size: 15px;
+  }
+  :root[data-link] .modal.sig-dialog {
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+  :root[data-link] .sig-dialog .modal-head {
+    padding-top: calc(10px + env(safe-area-inset-top));
+  }
+  :root[data-link] .sig-dialog .modal-body {
+    flex: 1;
+    min-height: 0;
+    gap: 12px;
+    padding: 6px 14px 12px;
+  }
+  :root[data-link] .sig-dialog .sig-tabs .segmented button {
+    height: 34px;
+    padding: 0 14px;
+  }
+  :root[data-link] .sig-dialog .ink-picker {
+    gap: 12px;
+  }
+  :root[data-link] .sig-dialog .ink-dot {
+    width: 28px;
+    height: 28px;
+  }
+  :root[data-link] .sig-dialog .sig-pad,
+  :root[data-link] .sig-dialog .sig-upload {
+    flex: 1 1 auto;
+    min-height: 150px;
+    max-height: 340px;
+    height: auto;
+  }
+  :root[data-link] .sig-dialog .sig-clear {
+    padding: 8px 14px;
+  }
+  :root[data-link] .sig-dialog .saved-sig-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 6px 6px 2px 0;
+  }
+  :root[data-link] .sig-dialog .saved-sig-del {
+    opacity: 1;
+    width: 26px;
+    height: 26px;
+  }
+  :root[data-link] .sig-dialog .sig-fonts {
+    overflow: auto;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
 }

@@ -2,7 +2,7 @@
  * Folio opened from a Folio Sign signing link: only the document, the
  * signing bar and the signature dialog, and a page saying how it went.
  */
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { CircleCheck, Clock, Download, FileSignature, Loader2, TriangleAlert } from 'lucide-react';
 import { useStore } from '../store';
 import { downloadCopy, startLink, useLink } from '../lib/linksign';
@@ -84,9 +84,24 @@ function statusCard(info: LinkInfo | null) {
   }
 }
 
+/**
+ * Marks the page for the signing styles (sign.css; dialogs are outside the
+ * app's element), and on phones keeps the browser from zooming the whole page:
+ * the document pinch-zooms by itself (Viewer), and iOS would otherwise zoom
+ * in on every small form field tapped and leave the page that way.
+ */
+function useLinkPage() {
+  useLayoutEffect(() => {
+    document.documentElement.dataset.link = '';
+    const meta = document.querySelector('meta[name="viewport"]');
+    meta?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content');
+  }, []);
+}
+
 export function LinkApp({ extras }: { extras: ReactNode }) {
   const { phase, info, error } = useLink();
   const hasDoc = useStore((s) => s.pages.length > 0);
+  useLinkPage();
   useEffect(() => {
     void startLink();
   }, []);

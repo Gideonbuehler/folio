@@ -66,7 +66,7 @@ interface State extends Snapshot {
   fit: 'width' | 'page' | null;
   currentPage: number;
   /** `left` restores a tab's horizontal scroll; `y` (page points) may then be negative. */
-  scrollReq: { page: number; y?: number; left?: number; ts: number } | null;
+  scrollReq: { page: number; y?: number; x?: number; left?: number; ts: number } | null;
   tool: Tool;
   selection: string[];
   editing: string | null;
@@ -426,10 +426,11 @@ export function toast(text: string, kind: Toast['kind'] = 'info') {
   setTimeout(() => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== t.id) })), kind === 'error' ? 6000 : 3200);
 }
 
-export function scrollToPage(page: number, y?: number) {
+/** Scrolls to a page, `y` down it; with `x`, sideways too if that point is out of view. */
+export function scrollToPage(page: number, y?: number, x?: number) {
   const s = get();
   const p = Math.max(0, Math.min(s.pages.length - 1, page));
-  set({ scrollReq: { page: p, y, ts: Date.now() }, currentPage: p });
+  set({ scrollReq: { page: p, y, x, ts: Date.now() }, currentPage: p });
 }
 
 export const ZOOM_MIN = 0.1;

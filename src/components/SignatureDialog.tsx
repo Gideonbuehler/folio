@@ -71,48 +71,75 @@ export function SignatureDialog({ target }: { target?: StampTarget }) {
   const [hasInk, setHasInk] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
 
+  const inked = useRef(false);
+  inked.current = hasInk;
   useEffect(() => {
     if (mode !== 'draw') return;
     const c = canvas.current!;
-    const dpr = window.devicePixelRatio || 1;
-    c.width = c.clientWidth * dpr;
-    c.height = c.clientHeight * dpr;
+    const fit = () => {
+      // A blank pad follows its size (phone rotated, dialog resized); one with ink keeps its drawing.
+      if (inked.current || !c.clientWidth) return;
+      const dpr = window.devicePixelRatio || 1;
+      c.width = c.clientWidth * dpr;
+      c.height = c.clientHeight * dpr;
+    };
+    inked.current = false;
+    fit();
     setHasInk(false);
+    const ro = new ResizeObserver(fit);
+    ro.observe(c);
+    return () => ro.disconnect();
   }, [mode]);
 
+  const stroke = useRef<number | null>(null);
   const draw = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    // One finger or pen at a time; a palm or second finger doesn't add lines.
+    if (stroke.current !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
     const c = canvas.current!;
     const ctx = c.getContext('2d')!;
     const r = c.getBoundingClientRect();
     const sx = c.width / r.width;
+    const sy = c.height / r.height;
+    const at = (ev: { clientX: number; clientY: number }) => ({ x: (ev.clientX - r.left) * sx, y: (ev.clientY - r.top) * sy });
     ctx.strokeStyle = ink;
     ctx.lineWidth = 2.6 * sx;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    let last = { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sx };
+    let last = at(e);
     let mid = last;
     ctx.beginPath();
     ctx.arc(last.x, last.y, ctx.lineWidth / 2, 0, Math.PI * 2);
     ctx.fillStyle = ink;
     ctx.fill();
+    stroke.current = e.pointerId;
     c.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
-      const p = { x: (ev.clientX - r.left) * sx, y: (ev.clientY - r.top) * sx };
-      const m = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
-      ctx.beginPath();
-      ctx.moveTo(mid.x, mid.y);
-      ctx.quadraticCurveTo(last.x, last.y, m.x, m.y);
-      ctx.stroke();
-      last = p;
-      mid = m;
+      if (ev.pointerId !== e.pointerId) return;
+      // Touch screens report points faster than frames; draw every one for smooth curves.
+      const pts = ev.getCoalescedEvents?.() ?? [];
+      for (const pt of pts.length ? pts : [ev]) {
+        const p = at(pt);
+        const m = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
+        ctx.beginPath();
+        ctx.moveTo(mid.x, mid.y);
+        ctx.quadraticCurveTo(last.x, last.y, m.x, m.y);
+        ctx.stroke();
+        last = p;
+        mid = m;
+      }
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
       c.removeEventListener('pointermove', move);
       c.removeEventListener('pointerup', up);
+      c.removeEventListener('pointercancel', up);
+      stroke.current = null;
       setHasInk(true);
     };
     c.addEventListener('pointermove', move);
     c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
   };
 
   const build = async (): Promise<HTMLCanvasElement | null> => {
@@ -216,6 +243,7 @@ export function SignatureDialog({ target }: { target?: StampTarget }) {
       title={target ? (target.initials ? 'Add your initials' : `Sign as ${signerName}`) : 'Fill & sign'}
       onClose={close}
       width={560}
+      className="sig-dialog"
       footer={
         <>
           {!target && (
@@ -314,7 +342,8 @@ export function SignatureDialog({ target }: { target?: StampTarget }) {
 
       {mode === 'type' && (
         <div className="sig-type">
-          <input className="input" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          {/* On a phone the keyboard would cover the styles; the name is usually filled in already. */}
+          <input className="input" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!matchMedia('(pointer: coarse)').matches} />
           <div className="sig-fonts">
             {SCRIPT_FONTS.map((f, i) => (
               <button key={f.label} type="button" className={`sig-font ${font === i ? 'sel' : ''}`} onClick={() => setFont(i)} style={{ fontFamily: f.css, color: ink }}>

@@ -37,6 +37,8 @@ export async function startLink() {
     const tab = await openDocuments([{ file: new File([bytes as BlobPart], `${info.title}.pdf`, { type: 'application/pdf' }), handle: null }]);
     if (!tab) throw new Error("The document couldn't be opened");
     if (!actions.get().envelope) throw new Error('This document has no signature request in it');
+    // Whatever zoom this browser last used in Folio, a signer starts with the page fitting the screen.
+    actions.set({ fit: 'width' });
     chooseSigner(tab, info.signer.id);
     startSigning(tab, info.signer.id);
     useLink.setState({ phase: 'signing' });
