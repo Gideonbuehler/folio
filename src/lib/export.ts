@@ -212,6 +212,7 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
       outPages.push({ item, page, m: item.m });
     }
   }
+  relinkDestinations(out, libDocs, outPages);
 
   /* 4. Draw objects and add annotations. */
   const fields: FieldEntry[] = [];
@@ -985,6 +986,49 @@ async function rasterizeRedacted(out: PDFDocument, src: SourceDoc, item: PageIte
   const page = out.addPage([item.w, item.h]);
   page.drawImage(img, { x: 0, y: 0, width: item.w, height: item.h });
   return { page, native };
+}
+
+/**
+ * Points copied links at the pages they lead to in the new document. pdf-lib's
+ * copyPages copies a link's target page along with the link, as a page outside
+ * the document: the link then leads nowhere, and that copy keeps the page's
+ * original content in the file, including anything redacted on the real page.
+ * Links to pages that weren't saved lose their target.
+ */
+function relinkDestinations(out: PDFDocument, sources: Map<string, PDFDocument>, outPages: { item: PageItem; page: PDFPage; raster?: Set<string> }[]) {
+  const target = new Map<string, PDFRef>();
+  for (const { item, page } of outPages) if (!target.has(`${item.src}:${item.index}`)) target.set(`${item.src}:${item.index}`, page.ref);
+  const indices = new Map<string, Map<string, number>>();
+  for (const { item, page, raster } of outPages) {
+    if (raster) continue;
+    const lib = sources.get(item.src)!;
+    let index = indices.get(item.src);
+    if (!index) indices.set(item.src, (index = new Map(lib.getPages().map((p, i) => [p.ref.tag, i]))));
+    const from = lib.getPage(item.index).node.Annots();
+    const to = page.node.Annots();
+    if (!from || !to) continue;
+    // The copy's annotations are in the same order as the source's.
+    for (let i = 0; i < Math.min(from.size(), to.size()); i++) {
+      const src = lib.context.lookup(from.get(i));
+      const dst = out.context.lookup(to.get(i));
+      if (!(src instanceof PDFDict) || !(dst instanceof PDFDict)) continue;
+      const retarget = (s: PDFObject | undefined, d: PDFObject | undefined, drop: () => void) => {
+        const sa = s instanceof PDFRef ? lib.context.lookup(s) : s;
+        const da = d instanceof PDFRef ? out.context.lookup(d) : d;
+        if (!(sa instanceof PDFArray) || !(da instanceof PDFArray) || !sa.size()) return;
+        const first = sa.get(0);
+        const at = first instanceof PDFRef ? index.get(first.tag) : undefined;
+        if (at === undefined) return;
+        const ref = target.get(`${item.src}:${at}`);
+        if (ref) da.set(0, ref);
+        else drop();
+      };
+      retarget(src.get(PDFName.of('Dest')), dst.get(PDFName.of('Dest')), () => dst.delete(PDFName.of('Dest')));
+      const sa = lib.context.lookup(src.get(PDFName.of('A')));
+      const da = out.context.lookup(dst.get(PDFName.of('A')));
+      if (sa instanceof PDFDict && da instanceof PDFDict) retarget(sa.get(PDFName.of('D')), da.get(PDFName.of('D')), () => dst.delete(PDFName.of('A')));
+    }
+  }
 }
 
 /** Drops link targets that point at pages being redacted. */
