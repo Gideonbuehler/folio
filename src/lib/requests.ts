@@ -166,7 +166,7 @@ export function forgetRequest(id: string) {
  * annotation (a signature stamp, a form field) is added, which changes
  * nothing that is drawn.
  */
-async function pageHashes(doc: PDFDocument) {
+export async function pageHashes(doc: PDFDocument) {
   const out: string[] = [];
   for (const p of doc.getPages()) {
     const contents = p.node.Contents();
@@ -460,7 +460,7 @@ function tellAbout(report: ReturnReport) {
  * sent and merges the signatures of whoever signed it into the master. `env`
  * is the request as the copy has it (read from the copy when null).
  */
-function absorbCopy(id: string, given: Envelope | null, bytes: Uint8Array): Promise<ReturnReport> {
+export function absorbCopy(id: string, given: Envelope | null, bytes: Uint8Array): Promise<ReturnReport> {
   return serial(async () => {
     const cur = findRequest(id)!;
     const returned = await loadLib(bytes);
@@ -580,7 +580,7 @@ function stampField(doc: PDFDocument, ref: PDFRef) {
  * signature stamps (whose empty signature fields then go) and the values of
  * their other fields, which are locked.
  */
-async function mergeSigners(masterRaw: Uint8Array, returned: PDFDocument, env: Envelope, signers: Set<string>) {
+export async function mergeSigners(masterRaw: Uint8Array, returned: PDFDocument, env: Envelope, signers: Set<string>) {
   const master = await loadLib(masterRaw);
   const fields = env.fields.filter((f) => signers.has(f.signer));
   const names = new Set(fields.map((f) => f.name));
