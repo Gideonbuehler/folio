@@ -8,7 +8,6 @@ import {
   PDFArray,
   PDFRef,
   PDFNumber,
-  PDFNull,
   PDFHexString,
   PDFString,
   PDFStream,
@@ -45,7 +44,7 @@ import {
   drawObject,
 } from '@cantoo/pdf-lib';
 import { AnnotationMode } from 'pdfjs-dist';
-import type { DocMeta, FillObj, ImageObj, Matrix, Obj, PageItem, Rect, SourceDoc, TextObj } from '../types';
+import type { Bookmark, DocMeta, FillObj, ImageObj, Matrix, Obj, PageItem, Rect, SourceDoc, TextObj } from '../types';
 import { applyMatrix, arrowHead, invertMatrix, markupQuads, NOTE_SIZE } from './geometry';
 import { firstBaseline, layoutText, LINE_HEIGHT, measureText, TEXT_PAD } from './fonts';
 import { covers, faceBytes, fontChain, ignorable, loadFontsFor, splitRuns, uncovered, type Face } from './fontdb';
@@ -59,7 +58,8 @@ import { addOcrText } from './ocrPdf';
 import { reduceDocument, type ReduceOptions, type ReduceStats } from './reduce';
 import { addFormFields, encodable, type FieldEntry } from './formfields';
 import { clearSignatures } from './certsign';
-import { applyLinks, tagLinks } from './linkpdf';
+import { applyLinks, pageDest, tagLinks } from './linkpdf';
+import { outlineSource, pruneOutline, sourceOutline } from './bookmarks';
 import { signedAt, signerById, signingDate, STAMP_PREFIX, writeEnvelope, type Envelope, type EnvelopeField } from './envelope';
 
 export interface ExportInput {
@@ -71,6 +71,8 @@ export interface ExportInput {
   ocr?: Record<string, OcrPage>;
   /** Signature request, written into the file with the names its fields got. */
   envelope?: Envelope | null;
+  /** Bookmarks as edited in Folio; without them the first source's own are written. */
+  outline?: Bookmark[] | null;
 }
 
 export interface ExportOptions {
@@ -322,12 +324,11 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
   } catch (e) {
     console.warn('Could not clear signatures', e);
   }
-  if (!opts.pageIds) {
-    try {
-      await writeOutline(out, input, pages, outPages.map((p) => p.page));
-    } catch (e) {
-      console.warn('Bookmarks were not copied', e);
-    }
+  try {
+    // A file with some of the pages keeps the bookmarks that point at them.
+    await writeOutline(out, input, outPages);
+  } catch (e) {
+    console.warn('Bookmarks were not copied', e);
   }
   out.setTitle(input.meta.title || '');
   out.setAuthor(input.meta.author || '');
@@ -1079,56 +1080,29 @@ function rebuildAcroForm(out: PDFDocument, pages: PDFPage[], sources: Map<string
 /* Bookmarks                                                            */
 /* ------------------------------------------------------------------ */
 
-interface OutlineNode {
-  title: string;
-  dest: string | unknown[] | null;
-  url: string | null;
-  items: OutlineNode[];
-  bold?: boolean;
-  italic?: boolean;
-}
-
-async function writeOutline(out: PDFDocument, input: ExportInput, pages: PageItem[], outPages: PDFPage[]) {
-  const primary = input.docs[pages[0]?.src];
-  if (!primary) return;
-  const outline = (await primary.pdf.getOutline()) as OutlineNode[] | null;
-  if (!outline?.length) return;
-  const target = new Map<number, PDFRef>();
-  pages.forEach((p, i) => {
-    if (p.src === primary.id && !target.has(p.index)) target.set(p.index, outPages[i].ref);
-  });
+async function writeOutline(out: PDFDocument, input: ExportInput, outPages: { item: PageItem; page: PDFPage; m: Matrix }[]) {
+  const tree = input.outline ?? (await sourceOutline(outlineSource(input.pages, input.docs), input.pages));
+  const kept = pruneOutline(tree, new Set(outPages.map((p) => p.item.id)));
+  if (!kept.length) return;
+  const byItem = new Map(outPages.map((p) => [p.item.id, p]));
   const ctx = out.context;
 
-  const resolve = async (dest: OutlineNode['dest']) => {
-    try {
-      const explicit = typeof dest === 'string' ? await primary.pdf.getDestination(dest) : dest;
-      if (!Array.isArray(explicit) || !explicit.length) return null;
-      const ref = explicit[0];
-      const idx = typeof ref === 'number' ? ref : await primary.pdf.getPageIndex(ref as { num: number; gen: number });
-      const pageRef = target.get(idx);
-      if (!pageRef) return null;
-      const kind = (explicit[1] as { name?: string })?.name ?? 'Fit';
-      const args = explicit.slice(2).map((v) => (typeof v === 'number' ? PDFNumber.of(v) : PDFNull));
-      return ctx.obj([pageRef, PDFName.of(kind), ...args]);
-    } catch {
-      return null;
-    }
-  };
-
-  const build = async (items: OutlineNode[], parent: PDFRef): Promise<{ first: PDFRef; last: PDFRef; count: number } | null> => {
+  const build = (items: Bookmark[], parent: PDFRef): { first: PDFRef; last: PDFRef; count: number } | null => {
     const refs = items.map(() => ctx.nextRef());
-    let count = 0;
     for (const [i, item] of items.entries()) {
       const dict = ctx.obj({ Title: PDFHexString.fromText(item.title || 'Untitled'), Parent: parent });
       if (i > 0) dict.set(PDFName.of('Prev'), refs[i - 1]);
       if (i < items.length - 1) dict.set(PDFName.of('Next'), refs[i + 1]);
-      const dest = await resolve(item.dest);
-      if (dest) dict.set(PDFName.of('Dest'), dest);
-      else if (item.url) dict.set(PDFName.of('A'), ctx.obj({ S: 'URI', URI: PDFString.of(item.url) }));
+      const t = item.target;
+      if (t && 'url' in t) dict.set(PDFName.of('A'), ctx.obj({ S: 'URI', URI: PDFString.of(t.url) }));
+      else if (t) {
+        const to = byItem.get(t.page);
+        if (to) dict.set(PDFName.of('Dest'), pageDest(out, to, t.y));
+      }
       const flags = (item.italic ? 1 : 0) | (item.bold ? 2 : 0);
       if (flags) dict.set(PDFName.of('F'), PDFNumber.of(flags));
-      if (item.items?.length) {
-        const kids = await build(item.items, refs[i]);
+      if (item.items.length) {
+        const kids = build(item.items, refs[i]);
         if (kids) {
           dict.set(PDFName.of('First'), kids.first);
           dict.set(PDFName.of('Last'), kids.last);
@@ -1136,13 +1110,12 @@ async function writeOutline(out: PDFDocument, input: ExportInput, pages: PageIte
         }
       }
       ctx.assign(refs[i], dict);
-      count++;
     }
-    return refs.length ? { first: refs[0], last: refs[refs.length - 1], count } : null;
+    return refs.length ? { first: refs[0], last: refs[refs.length - 1], count: refs.length } : null;
   };
 
   const rootRef = ctx.nextRef();
-  const top = await build(outline, rootRef);
+  const top = build(kept, rootRef);
   if (!top) return;
   ctx.assign(rootRef, ctx.obj({ Type: 'Outlines', First: top.first, Last: top.last, Count: top.count }));
   out.catalog.set(PDFName.of('Outlines'), rootRef);

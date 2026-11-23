@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import type { Dialog, DocMeta, Obj, PageItem, Rotation, SourceDoc, Tool, ToolStyle } from './types';
+import type { Bookmark, Dialog, DocMeta, Obj, PageItem, Rotation, SourceDoc, Tool, ToolStyle } from './types';
 import type { TextContent } from 'pdfjs-dist/types/src/display/api';
 import { loadSource, measureGuessed, PasswordCancelled, textItems, type PageGeometry } from './lib/pdfjs';
 import { pageText } from './lib/pagetext';
@@ -18,6 +18,8 @@ interface Snapshot {
   ocr: Record<string, OcrPage>;
   /** The document's signature request, if it has one (see lib/envelope). */
   envelope: Envelope | null;
+  /** Bookmarks once edited in Folio; null keeps the source file's own (see lib/bookmarks). */
+  outline: Bookmark[] | null;
 }
 
 export interface SearchPart {
@@ -164,6 +166,7 @@ export const useStore = create<State>()(() => ({
   meta: EMPTY_META,
   ocr: {},
   envelope: null,
+  outline: null,
   fileName: '',
   fileHandle: null,
   dirty: false,
@@ -196,7 +199,7 @@ export const useStore = create<State>()(() => ({
 const get = useStore.getState;
 const set = useStore.setState;
 
-const snap = (s: Snapshot): Snapshot => ({ pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope ?? null });
+const snap = (s: Snapshot): Snapshot => ({ pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope ?? null, outline: s.outline ?? null });
 
 /* ------------------------------------------------------------------ */
 /* History                                                             */
@@ -222,7 +225,7 @@ export function endGesture() {
   const s = get();
   const base = s.gestureBase;
   if (!base) return;
-  const changed = base.pages !== s.pages || base.objects !== s.objects || base.meta !== s.meta || base.ocr !== s.ocr;
+  const changed = base.pages !== s.pages || base.objects !== s.objects || base.meta !== s.meta || base.ocr !== s.ocr || base.outline !== s.outline;
   set(changed ? { gestureBase: null, past: [...s.past, base].slice(-300), future: [], dirty: true } : { gestureBase: null });
 }
 
@@ -725,6 +728,16 @@ export function setMeta(meta: DocMeta) {
   commit(() => ({ meta }));
 }
 
+/** Replaces the bookmarks as one undoable step. */
+export function setOutline(outline: Bookmark[]) {
+  commit(() => ({ outline }));
+}
+
+/** Where the viewer is scrolled to: the page, and how far down it (page points). */
+export function currentView() {
+  return viewportProbe?.() ?? null;
+}
+
 /* ------------------------------------------------------------------ */
 /* Search                                                              */
 /* ------------------------------------------------------------------ */
@@ -928,6 +941,7 @@ function freshDoc(): DocState {
     meta: EMPTY_META,
     ocr: {},
     envelope: null,
+    outline: null,
     fileName: '',
     fileHandle: null,
     dirty: false,

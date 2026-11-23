@@ -139,7 +139,7 @@ async function build(opts: ExportOptions = {}) {
   const s = get();
   const { buildPdf } = await import('./export');
   return buildPdf(
-    { docs: s.docs, pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope },
+    { docs: s.docs, pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope, outline: s.outline ?? null },
     { ...opts, onProgress: (t) => set({ busy: t }) },
   );
 }
@@ -167,7 +167,7 @@ export function untouchedDoc() {
   const s = get();
   const src = s.pages[0]?.src;
   const doc = src ? s.docs[src] : undefined;
-  if (!doc || s.objects.length || s.pages.length !== doc.pdf.numPages || doc.pdf.annotationStorage.size > 0) return null;
+  if (!doc || s.objects.length || s.outline || s.pages.length !== doc.pdf.numPages || doc.pdf.annotationStorage.size > 0) return null;
   return s.pages.every((p, i) => p.src === src && p.index === i && p.rotation === 0) ? doc : null;
 }
 

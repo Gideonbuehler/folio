@@ -211,6 +211,17 @@ export interface LinkObj extends Base {
   removed?: boolean;
 }
 
+/** An entry of the document outline (bookmarks panel). */
+export interface Bookmark {
+  id: string;
+  title: string;
+  /** A page of the document (and the spot on it), a web address, or nothing (a heading only). */
+  target: LinkTarget | null;
+  items: Bookmark[];
+  bold?: boolean;
+  italic?: boolean;
+}
+
 export type Obj = BoxObj | LineObj | InkObj | TextObj | MarkupObj | NoteObj | ImageObj | FillObj | FieldObj | LinkObj;
 export type ObjType = Obj['type'];
 

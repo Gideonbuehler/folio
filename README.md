@@ -153,6 +153,14 @@ Building needs Rust (stable, MSVC) and the Visual Studio C++ build tools.
   stay) and adds the new ones; links to pages of the document are pointed at
   those pages in the saved file, and a link to a page that isn't in it (deleted,
   or left out of an extract) is removed, with a note.
+- **Bookmarks** (sidebar): + adds a bookmark after the selected one, named
+  after the text selected on the page and pointing at it, or at the current
+  view when nothing is selected (type its name). Double-click or F2 renames,
+  Delete removes, drag to reorder (drop on the middle of a bookmark to nest it
+  inside), and right-click for Set to current view, Move in / Move out, bold
+  and italic. Every change is one undo step and is saved as the file's
+  outline. Extracted pages and split parts keep the bookmarks that point at
+  them.
 - Compare (Tools > Compare with…): pick another version of the document to
   see the two side by side (scrolling together) or overlaid (what only the old
   version has in red, what only the new one has in blue). Pages are paired by

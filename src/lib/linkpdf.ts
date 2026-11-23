@@ -110,6 +110,17 @@ function sameTarget(a: LinkTarget | null, b: LinkTarget | null) {
   return a.page === b.page && Math.abs((a.y ?? -1) - (b.y ?? -1)) < 0.5;
 }
 
+/**
+ * A destination at a spot on a page (its top by default), keeping the
+ * reader's zoom. On a rotated page the spot needs both coordinates.
+ */
+export function pageDest(out: PDFDocument, to: OutPage, y = 0) {
+  const p = applyMatrix(invertMatrix(to.m), 0, y);
+  const round = (v: number) => PDFNumber.of(Math.round(v * 100) / 100);
+  const upright = to.m[0] > 0 && to.m[3] < 0 && Math.abs(to.m[1]) < 1e-6;
+  return out.context.obj([to.page.ref, PDFName.of('XYZ'), upright ? PDFNull : round(p.x), round(p.y), PDFNull]);
+}
+
 /** Whether an edited original link differs from the annotation it came from. */
 export function linkChanged(o: LinkObj) {
   const b = o.base;
@@ -151,9 +162,7 @@ export function applyLinks(out: PDFDocument, outPages: OutPage[], byPage: Map<st
     }
     const to = byItem.get(t.page);
     if (!to) return false;
-    // The top of the page unless a spot on it was given; the zoom stays as the reader has it.
-    const top = applyMatrix(invertMatrix(to.m), 0, t.y ?? 0).y;
-    dict.set(PDFName.of('Dest'), ctx.obj([to.page.ref, PDFName.of('XYZ'), PDFNull, PDFNumber.of(Math.round(top * 100) / 100), PDFNull]));
+    dict.set(PDFName.of('Dest'), pageDest(out, to, t.y));
     return true;
   };
 
