@@ -50,7 +50,7 @@ const TABS: { id: SidebarTab; label: string; icon: ReactNode }[] = [
 
 export function Sidebar() {
   const tab = useStore((s) => s.sidebar);
-  const count = useStore((s) => s.objects.length);
+  const count = useStore((s) => s.objects.filter((o) => o.type !== 'link').length);
   return (
     <div className="sidebar">
       <nav className="rail" aria-label="Panels">
@@ -365,7 +365,7 @@ function CommentsPanel() {
   const list = useMemo(() => {
     const isComment = (o: Obj) => o.type === 'note' || o.type === 'highlight' || o.type === 'underline' || o.type === 'strike' || !!o.comment;
     return objects
-      .filter((o) => pageIndex.has(o.page) && (filter === 'all' || isComment(o)))
+      .filter((o) => o.type !== 'link' && pageIndex.has(o.page) && (filter === 'all' || isComment(o)))
       .map((o) => ({ o, i: pageIndex.get(o.page)!, b: objBounds(o, measureText) }))
       .sort((a, b) => a.i - b.i || a.b.y - b.b.y || a.b.x - b.b.x);
   }, [objects, pageIndex, filter]);

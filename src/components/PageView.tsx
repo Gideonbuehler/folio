@@ -196,6 +196,17 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
     return () => clearTimeout(t);
   }, [textLayer, pdfPage, page, zoom]);
 
+  /* Links edited with the link tool are shown by the overlay instead of pdf.js. */
+  const [annotsDrawn, setAnnotsDrawn] = useState(0);
+  // A link whose action Folio keeps (target null) stays clickable through pdf.js until it's deleted.
+  const edited = useMemo(() => objects.flatMap((o) => (o.type === 'link' && o.orig && (o.removed || o.target) ? [o.orig] : [])).join(' '), [objects]);
+  useEffect(() => {
+    const ids = new Set(edited.split(' '));
+    annotRef.current?.querySelectorAll<HTMLElement>('section[data-annotation-id]').forEach((el) => {
+      el.style.display = ids.has(el.dataset.annotationId ?? '') ? 'none' : '';
+    });
+  }, [edited, annotsDrawn]);
+
   /* Annotation layer: links and fillable form fields. */
   useEffect(() => {
     const div = annotRef.current;
@@ -235,6 +246,7 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       // Typing in a form field is a change worth saving.
       div.addEventListener('input', () => actions.set({ dirty: true }));
       div.addEventListener('change', () => actions.set({ dirty: true }));
+      if (alive) setAnnotsDrawn((n) => n + 1);
     })().catch((e) => console.warn('Annotation layer failed', e));
     return () => {
       alive = false;

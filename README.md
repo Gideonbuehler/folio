@@ -144,6 +144,15 @@ Building needs Rust (stable, MSVC) and the Visual Studio C++ build tools.
   which couldn't be: recognized text on scanned pages (there is no text in the
   file to rewrite), and text Edit mode can't change in place (rotated text, or
   a match split across separate blocks).
+- **Links** (K): drag a box to make a link to a web address (or an email
+  address) or to a page of the document. With the tool on, the document's own
+  links show as boxes too: drag to move, use the handles to resize,
+  double-click to change where it goes, Delete to remove it. Outside the tool,
+  links you made or changed work in the viewer like the others. Saving edits
+  the original link annotations in place (their border and other settings
+  stay) and adds the new ones; links to pages of the document are pointed at
+  those pages in the saved file, and a link to a page that isn't in it (deleted,
+  or left out of an extract) is removed, with a note.
 - Compare (Tools > Compare with…): pick another version of the document to
   see the two side by side (scrolling together) or overlaid (what only the old
   version has in red, what only the new one has in blue). Pages are paired by

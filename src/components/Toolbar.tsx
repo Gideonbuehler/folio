@@ -23,6 +23,8 @@ import {
   Underline,
   ChevronDown,
   Droplets,
+  Link2,
+  Pencil,
 } from 'lucide-react';
 import type { FontFamily, Obj, Tool, ToolStyle } from '../types';
 import { actions, deleteObjects, duplicateObjects, setStyle, setTool, updateObjects, useStore } from '../store';
@@ -33,6 +35,7 @@ import { ColorButton, HIGHLIGHT_PALETTE, IconButton, Popover, Segmented, SliderB
 import { backgroundColorAt } from '../lib/sample';
 import { FIELD_LABEL, OBJ_LABEL } from './labels';
 import { FieldOptions, FieldsButton, isFieldTool } from './FormTools';
+import { describeTarget } from '../lib/linkedit';
 
 interface ToolDef {
   id: Tool;
@@ -66,7 +69,7 @@ const GROUPS: (ToolDef | 'shapes' | 'insert' | 'fields')[][] = [
     { id: 'note', label: 'Sticky note', key: 'N', icon: <MessageSquarePlus size={S} /> },
   ],
   [{ id: 'ink', label: 'Draw', key: 'D', icon: <PenLine size={S} /> }, 'shapes'],
-  ['insert', 'fields'],
+  ['insert', 'fields', { id: 'link', label: 'Link', key: 'K', icon: <Link2 size={S} /> }],
   [
     { id: 'whiteout', label: 'Whiteout', key: 'W', icon: <Eraser size={S} /> },
     { id: 'redact', label: 'Redact', key: 'X', icon: <EyeOff size={S} /> },
@@ -377,6 +380,19 @@ function ContextOptions() {
   }
   if (kind === 'field') {
     controls = <FieldOptions selected={same.filter((o) => o.type === 'field')} tool={tool} />;
+  }
+  if (tool === 'link') {
+    const link = subject?.type === 'link' ? subject : null;
+    controls = link ? (
+      <>
+        <span className="hint link-target">{describeTarget(link.target, actions.get().pages)}</span>
+        <button type="button" className="btn btn-sm" onClick={() => actions.set({ dialog: { kind: 'link', id: link.id } })}>
+          <Pencil size={14} /> Edit link
+        </button>
+      </>
+    ) : (
+      <span className="hint">Drag to draw a link · click a link to select it, drag to move it, double-click to change where it goes</span>
+    );
   }
   if (tool === 'editText' && !subject) {
     controls = <span className="hint">Click any text to rewrite it · drag an image to move it · Delete removes the selection</span>;

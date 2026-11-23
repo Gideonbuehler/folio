@@ -59,6 +59,7 @@ import { addOcrText } from './ocrPdf';
 import { reduceDocument, type ReduceOptions, type ReduceStats } from './reduce';
 import { addFormFields, encodable, type FieldEntry } from './formfields';
 import { clearSignatures } from './certsign';
+import { applyLinks, tagLinks } from './linkpdf';
 import { signedAt, signerById, signingDate, STAMP_PREFIX, writeEnvelope, type Envelope, type EnvelopeField } from './envelope';
 
 export interface ExportInput {
@@ -135,6 +136,15 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
       }
     }
     libDocs.set(id, await loadLib(bytes, doc.password));
+  }
+
+  /* 1b. Links: tag them, and resolve links to pages of the same file, before copying. */
+  for (const [id, lib] of libDocs) {
+    try {
+      await tagLinks(lib, input.docs[id], new Set(pages.filter((p) => p.src === id).map((p) => p.index)));
+    } catch (e) {
+      console.warn('Links could not be prepared', e);
+    }
   }
 
   /* 2. Plan redactions. Only what's under a mark is removed; pages with content
@@ -247,6 +257,7 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     for (const o of objs) {
       // Anything of ours that sits mostly under a redaction mark is left out too.
       if (hiddenByMarks(o, marks)) continue;
+      if (o.type === 'link') continue;
       if (o.type === 'field') {
         const who = o.signer && env ? signerById(env, o.signer) : undefined;
         fields.push({ o, page, m, signer: who && { name: who.name || who.email, color: who.color } });
@@ -269,6 +280,15 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     content.sort((a, b) => layer(a) - layer(b));
     if (content.length) await drawContent(out, page, m, content, res, native);
     for (const o of annots) addAnnotation(out, page, m, o);
+  }
+
+  /* 4b. Links: originals point at their pages' new copies; edited and new links are written. */
+  try {
+    const dropped = applyLinks(out, outPages, byPage);
+    if (dropped) warnings.add(`${dropped} link${dropped === 1 ? '' : 's'} pointed to pages that aren't in this file and ${dropped === 1 ? 'was' : 'were'} removed.`);
+  } catch (e) {
+    console.warn('Links could not be written', e);
+    warnings.add('Some links could not be saved.');
   }
 
   /* 5. Forms, bookmarks, metadata. */
@@ -642,6 +662,7 @@ async function objectOps(page: PDFPage, o: Obj, res: Resources): Promise<PDFOper
     }
     case 'note':
     case 'field':
+    case 'link':
       return [];
   }
 }

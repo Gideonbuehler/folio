@@ -18,3 +18,45 @@
   color: var(--text-2);
   font-size: 12px;
 }
+
+/* Links */
+.link-box {
+  fill: rgb(37 99 235 / 0.08);
+  stroke: rgb(37 99 235 / 0.85);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: move;
+}
+.link-box.orig {
+  fill: rgb(37 99 235 / 0.04);
+  stroke: rgb(37 99 235 / 0.55);
+  cursor: pointer;
+}
+.link-box.draft {
+  pointer-events: none;
+  stroke-dasharray: none;
+}
+.overlay.capture.tool-link [data-id] {
+  cursor: move;
+}
+.link-hot {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.link-hot:hover {
+  background: rgb(37 99 235 / 0.1);
+  outline: 1px solid rgb(37 99 235 / 0.35);
+}
+.link-target {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.link-page-input {
+  width: 110px;
+}

@@ -188,7 +188,30 @@ export interface FieldObj extends Base {
   role?: SignRole;
 }
 
-export type Obj = BoxObj | LineObj | InkObj | TextObj | MarkupObj | NoteObj | ImageObj | FillObj | FieldObj;
+/** Where a link goes: a web address, or a page of this document (and how far down, in page space). */
+export type LinkTarget = { url: string } | { page: string; y?: number };
+
+/**
+ * A link area. Links drawn in Folio have no `orig`; editing a link the PDF
+ * already has creates one with `orig` (pdf.js's id for it), and saving
+ * changes that annotation in place.
+ */
+export interface LinkObj extends Base {
+  type: 'link';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Null for an original link whose action Folio doesn't edit (named actions, scripts, other files): it's kept. */
+  target: LinkTarget | null;
+  orig?: string;
+  /** The original link's box and target when it was picked up, to tell whether it changed. */
+  base?: { x: number; y: number; w: number; h: number; target: LinkTarget | null };
+  /** An original link that was deleted. */
+  removed?: boolean;
+}
+
+export type Obj = BoxObj | LineObj | InkObj | TextObj | MarkupObj | NoteObj | ImageObj | FillObj | FieldObj | LinkObj;
 export type ObjType = Obj['type'];
 
 export type Tool =
@@ -209,6 +232,8 @@ export type Tool =
   | 'redact'
   /** Drawing the box for a certificate signature. */
   | 'certSign'
+  /** Drawing and editing link areas. */
+  | 'link'
   | FieldTool;
 
 export const FIELD_TOOLS = {
@@ -259,6 +284,8 @@ export type Dialog =
   | { kind: 'password'; name: string; retry: boolean; resolve: (pw: string | null) => void }
   | { kind: 'exportImages' }
   | { kind: 'field'; id: string }
+  /** A link's target: an existing link object, or a new link area on a page. */
+  | { kind: 'link'; id?: string; draft?: { page: string; rect: Rect } }
   | { kind: 'certSign' }
   | { kind: 'signatures' }
   | { kind: 'shortcuts' }

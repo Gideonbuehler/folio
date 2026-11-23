@@ -16,6 +16,7 @@ import { UnsavedDialog } from './SessionDialogs';
 import { RequestsDialog, SendRequestDialog } from './RequestPanel';
 import { DeclineDialog } from './SigningBar';
 import { ServicesDialog } from './ServicesDialog';
+import { LinkDialog } from './LinkDialog';
 
 const close = () => actions.set({ dialog: null });
 
@@ -58,6 +59,8 @@ export function DialogHost() {
       return <DeclineDialog />;
     case 'services':
       return <ServicesDialog back={dialog.back} />;
+    case 'link':
+      return <LinkDialog id={dialog.id} draft={dialog.draft} />;
   }
 }
 
@@ -613,6 +616,7 @@ const SHORTCUTS: [string, string][] = [
   ['Insert image / Fill & sign', 'I / S'],
   ['Whiteout / Redact', 'W / X'],
   ['Text form field', 'F'],
+  ['Link', 'K'],
   ['Open', `${MOD}+O`],
   ['Next / previous tab', `${MOD}+Tab / ${MOD}+Shift+Tab`],
   ['Close tab', `${MOD}+W`],

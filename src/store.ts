@@ -286,6 +286,8 @@ export function updateObjectsTransient(ids: string[], patch: Patch) {
 
 /** What deleting an object leaves behind: edits of original content become erasures. */
 function tombstone(o: Obj): Obj | null {
+  // An original link stays as a record that it was deleted.
+  if (o.type === 'link' && o.orig) return { ...o, removed: true };
   if ((o.type === 'text' || o.type === 'image') && o.cover) {
     const c = o.cover;
     return {
@@ -369,6 +371,11 @@ function detach(o: Obj): Obj {
     delete o.orig;
   }
   if (o.type === 'whiteout') delete o.erase;
+  if (o.type === 'link') {
+    delete o.orig;
+    delete o.base;
+    delete o.removed;
+  }
   return o;
 }
 
@@ -401,7 +408,9 @@ export function setHole(id: string, on: boolean) {
 }
 
 export function setTool(tool: Tool) {
-  set({ tool, editing: null, selection: tool === 'select' ? get().selection : [], openNote: null });
+  // Links are only selected while the link tool is on.
+  const keep = tool === 'select' ? get().selection.filter((id) => get().objects.find((o) => o.id === id)?.type !== 'link') : [];
+  set({ tool, editing: null, selection: keep, openNote: null });
 }
 
 /** After creating an object, one-shot tools fall back to Select. */
