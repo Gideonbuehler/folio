@@ -1,0 +1,20 @@
+/* Find and replace, links, bookmarks editing, crop and split. */
+
+.btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+.replace-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -2px 10px 10px;
+}
+.replace-working {
+  color: var(--text-2);
+  font-size: 12px;
+}

@@ -135,6 +135,15 @@ Building needs Rust (stable, MSVC) and the Visual Studio C++ build tools.
       its progress, reminds through it, and keeps the signed document it
       returns. The browser may block calls to it; the desktop app makes them
       through Tauri's HTTP plugin.
+- **Find and replace** (Ctrl+H, or the Replace button in the search panel):
+  Replace changes the current match and moves to the next, Replace all changes
+  every match as one undoable step. Match case and Whole words apply to both.
+  Each replacement goes through Edit mode: the paragraph's original wording is
+  taken out of the content stream and set again in its font, reflowed in its
+  column, so nothing is painted over. A toast says how many were replaced and
+  which couldn't be: recognized text on scanned pages (there is no text in the
+  file to rewrite), and text Edit mode can't change in place (rotated text, or
+  a match split across separate blocks).
 - Compare (Tools > Compare with…): pick another version of the document to
   see the two side by side (scrolling together) or overlaid (what only the old
   version has in red, what only the new one has in blue). Pages are paired by

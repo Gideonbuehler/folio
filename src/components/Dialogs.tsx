@@ -620,6 +620,7 @@ const SHORTCUTS: [string, string][] = [
   ['Print', `${MOD}+P`],
   ['Undo / Redo', `${MOD}+Z / ${MOD}+Shift+Z`],
   ['Find', `${MOD}+F`],
+  ['Find and replace', `${MOD}+H`],
   ['Zoom in / out / 100%', `${MOD}+= / ${MOD}+− / ${MOD}+0`],
   ['Fit width / Fit page', `${MOD}+1 / ${MOD}+2`],
   ['Copy / Paste / Duplicate', `${MOD}+C / ${MOD}+V / ${MOD}+D`],

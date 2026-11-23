@@ -128,6 +128,27 @@ export function sampleColors(canvas: HTMLCanvasElement | null, page: PageItem, z
     const y1 = Math.max(0, Math.floor((Math.min(pts[0].y, pts[1].y) - oy) * sy) - 2);
     const x2 = Math.min(canvas.width, Math.ceil((Math.max(pts[0].x, pts[1].x) - ox) * sx) + 2);
     const y2 = Math.min(canvas.height, Math.ceil((Math.max(pts[0].y, pts[1].y) - oy) * sy) + 2);
+    return colorsIn(canvas, x1, y1, x2, y2);
+  } catch {
+    return fallback;
+  }
+}
+
+/** Like sampleColors, for a canvas rendered off-screen with `viewportFor(pdfPage, page, scale)`. */
+export function sampleColorsAt(canvas: HTMLCanvasElement, page: PageItem, scale: number, r: Rect) {
+  const a = pageToDisplay(page, scale, { x: r.x, y: r.y });
+  const b = pageToDisplay(page, scale, { x: r.x + r.w, y: r.y + r.h });
+  const x1 = Math.max(0, Math.floor(Math.min(a.x, b.x)) - 2);
+  const y1 = Math.max(0, Math.floor(Math.min(a.y, b.y)) - 2);
+  const x2 = Math.min(canvas.width, Math.ceil(Math.max(a.x, b.x)) + 2);
+  const y2 = Math.min(canvas.height, Math.ceil(Math.max(a.y, b.y)) + 2);
+  return colorsIn(canvas, x1, y1, x2, y2);
+}
+
+/** Background and glyph color inside a region of a canvas, in canvas pixels. */
+function colorsIn(canvas: HTMLCanvasElement, x1: number, y1: number, x2: number, y2: number) {
+  const fallback = { bg: '#ffffff', fg: '#000000' };
+  try {
     const w = x2 - x1;
     const h = y2 - y1;
     if (w < 2 || h < 2) return fallback;

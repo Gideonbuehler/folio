@@ -33,7 +33,7 @@ import { Header } from './components/Header';
 import { TabBar } from './components/TabBar';
 import { RecoveryPrompt } from './components/SessionDialogs';
 import { Toolbar } from './components/Toolbar';
-import { Sidebar } from './components/Sidebar';
+import { openReplace, Sidebar } from './components/Sidebar';
 import { Viewer, setZoomAnchor } from './components/Viewer';
 import { OrganizeView } from './components/OrganizeView';
 import { Welcome } from './components/Welcome';
@@ -280,6 +280,10 @@ function useShortcuts() {
                 input?.focus();
                 input?.select();
               }, 0);
+              return true;
+            case 'h':
+              if (!hasDoc) return false;
+              openReplace();
               return true;
           }
           if (isTyping(e.target) || !hasDoc) return false;

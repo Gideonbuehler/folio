@@ -3,6 +3,7 @@ import './pdfjs-layers.css';
 import './styles.css';
 import './acrobat.css';
 import './sign.css';
+import './edit-tools.css';
 import { App } from './App';
 import { openDocuments, useStore } from './store';
 

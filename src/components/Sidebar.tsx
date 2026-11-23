@@ -10,6 +10,9 @@ import {
   Plus,
   Search,
   CaseSensitive,
+  Replace,
+  ReplaceAll,
+  WholeWord,
   X,
   MessageSquareText,
 } from 'lucide-react';
@@ -23,6 +26,7 @@ import {
   movePages,
   runSearch,
   scrollToPage,
+  toast,
   updateObjects,
   useStore,
   type SidebarTab,
@@ -439,13 +443,66 @@ function CommentCard({ o, active, onFocus }: { o: Obj; active: boolean; onFocus:
 /* Search                                                              */
 /* ------------------------------------------------------------------ */
 
+/** Ctrl+H: the search panel opens with the replace row showing. */
+let replaceWanted = false;
+/** The replace row stays open while switching tabs or panels. */
+let replaceShown = false;
+const REPLACE_EVENT = 'folio:replace';
+
+export function openReplace() {
+  replaceWanted = true;
+  set({ sidebar: 'search', organize: false });
+  setTimeout(() => window.dispatchEvent(new Event(REPLACE_EVENT)), 0);
+}
+
 function SearchPanel() {
   const search = useStore((s) => s.search);
   const pages = useStore((s) => s.pages);
+  const busy = useStore((s) => s.busy);
   const [q, setQ] = useState(search.query);
+  const [showReplace, setShowReplaceState] = useState(replaceWanted || replaceShown);
+  const setShowReplace = (on: boolean) => {
+    replaceShown = on;
+    setShowReplaceState(on);
+  };
+  const [replacement, setReplacement] = useState('');
+  const [working, setWorking] = useState(false);
   const pageIndex = useMemo(() => new Map(pages.map((p, i) => [p.id, i])), [pages]);
   const listRef = useRef<HTMLDivElement>(null);
+  const replaceRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    const open = () => {
+      replaceWanted = false;
+      setShowReplace(true);
+      // With a word to find already, the cursor goes where the new wording is typed.
+      const target = q.trim() ? replaceRef.current : document.querySelector<HTMLInputElement>('.search-input');
+      target?.focus();
+      target?.select();
+    };
+    if (replaceWanted) open();
+    window.addEventListener(REPLACE_EVENT, open);
+    return () => window.removeEventListener(REPLACE_EVENT, open);
+  }, [q]);
+
+  const replace = async (which: 'one' | 'all') => {
+    if (!q.trim() || working || busy) return;
+    setWorking(true);
+    try {
+      const { replaceMatches, describeReport } = await import('../lib/replace');
+      const report = await replaceMatches(q, replacement, { matchCase: search.matchCase, wholeWord: search.wholeWord }, which);
+      if (report) {
+        const skipped = report.skipped.scanned + report.skipped.content + report.skipped.other;
+        toast(describeReport(report), report.replaced && !skipped ? 'success' : report.replaced ? 'info' : 'error');
+      }
+    } catch (e) {
+      console.error(e);
+      toast(`Replace failed: ${(e as Error).message}`, 'error');
+    } finally {
+      actions.set({ busy: null });
+      setWorking(false);
+    }
+  };
   useEffect(() => {
     if (q === search.query) return;
     const t = setTimeout(() => (q.trim() ? runSearch(q) : clearSearch()), 250);
@@ -495,10 +552,44 @@ function SearchPanel() {
             <X size={14} />
           </button>
         )}
-        <IconButton tip="Match case" active={search.matchCase} className="sm" onClick={() => runSearch(q, !search.matchCase)}>
+        <IconButton tip="Match case" active={search.matchCase} className="sm" onClick={() => runSearch(q, { matchCase: !search.matchCase })}>
           <CaseSensitive size={16} />
         </IconButton>
+        <IconButton tip="Whole words" active={search.wholeWord} className="sm" onClick={() => runSearch(q, { wholeWord: !search.wholeWord })}>
+          <WholeWord size={16} />
+        </IconButton>
+        <IconButton tip="Replace" shortcut="Ctrl+H" active={showReplace} className="sm" onClick={() => setShowReplace(!showReplace)}>
+          <Replace size={16} />
+        </IconButton>
       </div>
+      {showReplace && (
+        <>
+          <div className="search-box">
+            <Replace size={15} className="search-icon" />
+            <input
+              ref={replaceRef}
+              className="search-input replace-input"
+              placeholder="Replace with"
+              value={replacement}
+              onChange={(e) => setReplacement(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') void replace(e.ctrlKey || e.metaKey ? 'all' : 'one');
+                if (e.key === 'Escape') setShowReplace(false);
+              }}
+            />
+          </div>
+          <div className="replace-actions">
+            <button type="button" className="btn btn-sm" disabled={!q.trim() || !search.hits.length || working} onClick={() => void replace('one')} data-tip="Replace this match  ·  Enter">
+              <Replace size={14} /> Replace
+            </button>
+            <button type="button" className="btn btn-sm" disabled={!q.trim() || !search.hits.length || working} onClick={() => void replace('all')} data-tip="Replace every match  ·  Ctrl+Enter">
+              <ReplaceAll size={14} /> Replace all
+            </button>
+            {working && <span className="replace-working">Replacing…</span>}
+          </div>
+        </>
+      )}
       {search.query.trim() && (
         <div className="search-summary">
           <span>
