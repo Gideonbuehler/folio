@@ -168,7 +168,7 @@ export function untouchedDoc() {
   const src = s.pages[0]?.src;
   const doc = src ? s.docs[src] : undefined;
   if (!doc || s.objects.length || s.outline || s.pages.length !== doc.pdf.numPages || doc.pdf.annotationStorage.size > 0) return null;
-  return s.pages.every((p, i) => p.src === src && p.index === i && p.rotation === 0) ? doc : null;
+  return s.pages.every((p, i) => p.src === src && p.index === i && p.rotation === 0 && !p.crop) ? doc : null;
 }
 
 function signatureCount() {

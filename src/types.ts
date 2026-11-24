@@ -45,6 +45,13 @@ export interface PageItem {
   baseRotate: number;
   /** PDF user space -> page space. */
   m: Matrix;
+  /** Visible part of the page, page space; saved as the CropBox. */
+  crop?: CropBox;
+}
+
+export interface CropBox extends Rect {
+  /** Delete the content outside the box from the file when saving, not just hide it. */
+  remove?: boolean;
 }
 
 /** Bundled font families (see lib/fontdb.ts). */
@@ -245,6 +252,8 @@ export type Tool =
   | 'certSign'
   /** Drawing and editing link areas. */
   | 'link'
+  /** Drawing a crop box on a page. */
+  | 'crop'
   | FieldTool;
 
 export const FIELD_TOOLS = {
@@ -297,6 +306,9 @@ export type Dialog =
   | { kind: 'field'; id: string }
   /** A link's target: an existing link object, or a new link area on a page. */
   | { kind: 'link'; id?: string; draft?: { page: string; rect: Rect } }
+  /** Crop pages, starting from a box on one page (a drawn box, or the page's crop). */
+  | { kind: 'crop'; page: string; rect?: Rect }
+  | { kind: 'split' }
   | { kind: 'certSign' }
   | { kind: 'signatures' }
   | { kind: 'shortcuts' }

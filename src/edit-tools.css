@@ -107,3 +107,54 @@
   max-width: 220px;
   text-align: center;
 }
+
+/* Crop */
+.page-inner {
+  position: absolute;
+  inset: 0;
+}
+.page.cropped {
+  overflow: hidden;
+}
+.thumb-inner {
+  position: absolute;
+  inset: 0;
+}
+.thumb-inner > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.crop-shade {
+  fill: rgb(20 24 33 / 0.45);
+  pointer-events: none;
+}
+.crop-edge {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.crop-edge-under {
+  fill: none;
+  stroke: rgb(0 0 0 / 0.7);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.overlay.capture.tool-crop {
+  cursor: crosshair;
+}
+.crop-margins {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.crop-margins input {
+  width: 100%;
+}
+.crop-note {
+  margin: -4px 0 0 46px;
+}

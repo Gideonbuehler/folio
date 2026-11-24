@@ -161,6 +161,17 @@ Building needs Rust (stable, MSVC) and the Visual Studio C++ build tools.
   and italic. Every change is one undo step and is saved as the file's
   outline. Extracted pages and split parts keep the bookmarks that point at
   them.
+- **Crop pages** (C, or Tools > Crop pages): drag a box on a page, then choose
+  the pages (this one, the selected thumbnails, all, or a range) and adjust the
+  margins in inches; other pages keep the same margins from their edges.
+  **Remove white margins** crops each page to what's printed on it (objects you
+  added included). While the tool is on, pages show whole with the crop
+  shaded; double-click a page to change or remove its crop. Cropping is one
+  undo step and is saved as the CropBox, so the content outside stays in the
+  file and any editor can uncrop it, unless you turn on **Delete the content
+  outside the crop box**: then saving removes it with the redaction engine
+  (text, images, drawings and annotations outside the box) and shrinks the
+  page to the box.
 - Compare (Tools > Compare with…): pick another version of the document to
   see the two side by side (scrolling together) or overlaid (what only the old
   version has in red, what only the new one has in blue). Pages are paired by

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ChevronDown, ChevronUp, Copy, EyeOff, Highlighter, Strikethrough, Underline } from 'lucide-react';
 import type { Obj, PageItem } from '../types';
 import { actions, scrollToPage, setViewportProbe, toast, useStore, ZOOM_MAX, ZOOM_MIN } from '../store';
-import { clientToPage, displaySize } from '../lib/geometry';
+import { clientToPage, pageFrame } from '../lib/geometry';
 import { markupSelection, pageSelection, type MarkupKind } from '../lib/selection';
 import { insertImageFile } from '../lib/images';
 import { PageView } from './PageView';
@@ -28,13 +28,13 @@ interface Layout {
   maxW: number;
 }
 
-function computeLayout(pages: PageItem[], zoom: number): Layout {
+function computeLayout(pages: PageItem[], zoom: number, full: boolean): Layout {
   const tops: number[] = [];
   const sizes: { w: number; h: number }[] = [];
   let y = PAD_Y;
   let maxW = 0;
   for (const p of pages) {
-    const d = displaySize(p, zoom);
+    const d = pageFrame(p, zoom, full);
     tops.push(y);
     sizes.push(d);
     y += d.h + GAP;
@@ -67,7 +67,7 @@ export function Viewer() {
   /* Fit modes recompute zoom as the window or document changes. */
   useEffect(() => {
     if (!fit || !size.w || !pages.length) return;
-    const unit = computeLayout(pages, 1);
+    const unit = computeLayout(pages, 1, tool === 'crop');
     let z = (size.w - PAD_X * 2 - 4) / unit.maxW;
     if (fit === 'page') {
       const cur = unit.sizes[Math.min(currentPage, pages.length - 1)];
@@ -76,9 +76,11 @@ export function Viewer() {
     z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(z * 1000) / 1000));
     if (Math.abs(z - actions.get().zoom) > 0.001) actions.set({ zoom: z });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fit, size.w, size.h, pages]);
+  }, [fit, size.w, size.h, pages, tool === 'crop']);
 
-  const layout = useMemo(() => computeLayout(pages, zoom), [pages, zoom]);
+  // While cropping, pages show whole so a box can reach past the current crop.
+  const cropping = tool === 'crop';
+  const layout = useMemo(() => computeLayout(pages, zoom, cropping), [pages, zoom, cropping]);
   const contentW = Math.max(size.w, layout.maxW + PAD_X * 2);
   const prev = useRef({ layout, zoom, pages, contentW });
 
@@ -117,7 +119,9 @@ export function Viewer() {
     const top = layout.tops[scrollReq.page];
     if (top === undefined) return;
     const restore = scrollReq.left !== undefined;
-    const y = scrollReq.y && (scrollReq.y > 0 || restore) ? scrollReq.y * zoom : 0;
+    // `y` is measured in the whole page; a cropped page starts further down.
+    const dy = pages[scrollReq.page] ? pageFrame(pages[scrollReq.page], zoom, cropping).dy : 0;
+    const y = scrollReq.y && (scrollReq.y > 0 || restore) ? scrollReq.y * zoom - dy : 0;
     el.scrollTo({ top: top - 12 + y, left: scrollReq.left, behavior: 'auto' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollReq]);
@@ -128,11 +132,12 @@ export function Viewer() {
       setViewportProbe(() => {
         const el = ref.current;
         if (!el) return null;
-        const { layout: l, zoom: z } = prev.current;
+        const { layout: l, zoom: z, pages: ps } = prev.current;
         const at = el.scrollTop + 12;
         let page = 0;
         for (let i = 0; i < l.tops.length && l.tops[i] <= at; i++) page = i;
-        return { page, y: (at - (l.tops[page] ?? 0)) / z, left: el.scrollLeft };
+        const dy = ps[page] ? pageFrame(ps[page], z, actions.get().tool === 'crop').dy : 0;
+        return { page, y: (at - (l.tops[page] ?? 0) + dy) / z, left: el.scrollLeft };
       }),
     [],
   );

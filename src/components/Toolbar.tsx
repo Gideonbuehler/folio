@@ -25,6 +25,7 @@ import {
   Droplets,
   Link2,
   Pencil,
+  Crop,
 } from 'lucide-react';
 import type { FontFamily, Obj, Tool, ToolStyle } from '../types';
 import { actions, deleteObjects, duplicateObjects, setStyle, setTool, updateObjects, useStore } from '../store';
@@ -392,6 +393,24 @@ function ContextOptions() {
       </>
     ) : (
       <span className="hint">Drag to draw a link · click a link to select it, drag to move it, double-click to change where it goes</span>
+    );
+  }
+  if (tool === 'crop') {
+    controls = (
+      <>
+        <span className="hint">Drag a box on a page to crop to it · double-click a page for margins, white-margin removal and which pages</span>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            const s = actions.get();
+            const p = s.pages[s.currentPage];
+            if (p) actions.set({ dialog: { kind: 'crop', page: p.id, rect: p.crop } });
+          }}
+        >
+          <Crop size={14} /> Crop options…
+        </button>
+      </>
     );
   }
   if (tool === 'editText' && !subject) {

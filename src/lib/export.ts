@@ -44,7 +44,7 @@ import {
   drawObject,
 } from '@cantoo/pdf-lib';
 import { AnnotationMode } from 'pdfjs-dist';
-import type { Bookmark, DocMeta, FillObj, ImageObj, Matrix, Obj, PageItem, Rect, SourceDoc, TextObj } from '../types';
+import type { Bookmark, CropBox, DocMeta, FillObj, ImageObj, Matrix, Obj, PageItem, Rect, SourceDoc, TextObj } from '../types';
 import { applyMatrix, arrowHead, invertMatrix, markupQuads, NOTE_SIZE } from './geometry';
 import { firstBaseline, layoutText, LINE_HEIGHT, measureText, TEXT_PAD } from './fonts';
 import { covers, faceBytes, fontChain, ignorable, loadFontsFor, splitRuns, uncovered, type Face } from './fontdb';
@@ -60,6 +60,7 @@ import { addFormFields, encodable, type FieldEntry } from './formfields';
 import { clearSignatures } from './certsign';
 import { applyLinks, pageDest, tagLinks } from './linkpdf';
 import { outlineSource, pruneOutline, sourceOutline } from './bookmarks';
+import { cropStrips } from './crop';
 import { signedAt, signerById, signingDate, STAMP_PREFIX, writeEnvelope, type Envelope, type EnvelopeField } from './envelope';
 
 export interface ExportInput {
@@ -114,7 +115,10 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     if (list) list.push(o);
     else byPage.set(o.page, [o]);
   }
-  const marked = pages.filter((p) => byPage.get(p.id)?.some((o) => o.type === 'redact'));
+  // Crops with "remove" delete what's outside the box through the redaction engine.
+  const cropOnly = new Set<string>();
+  const marksFor = (item: PageItem) => [...marksOn(byPage.get(item.id) ?? []), ...(item.crop?.remove && !cropOnly.has(item.id) ? cropStrips(item) : [])];
+  const marked = pages.filter((p) => byPage.get(p.id)?.some((o) => o.type === 'redact') || p.crop?.remove);
   const texts = pages.flatMap((p) => byPage.get(p.id) ?? []).filter((o): o is TextObj => o.type === 'text');
   if (texts.length) {
     // Text is measured and embedded with the same fonts the editor showed.
@@ -158,12 +162,18 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     let plan: RedactionPlan;
     try {
       const pdfPage = await input.docs[item.src].pdf.getPage(item.index + 1);
-      plan = await planRedaction(libDocs.get(item.src)!, item, pdfPage, marksOn(byPage.get(item.id)!));
+      plan = await planRedaction(libDocs.get(item.src)!, item, pdfPage, marksFor(item));
     } catch (e) {
       console.warn('Redaction planning failed; flattening the page', e);
       plan = { fallback: 'its content could not be analysed', images: [] };
     }
     plans.set(item.id, plan);
+    if (plan.fallback && !marksOn(byPage.get(item.id) ?? []).length) {
+      // Only the crop asked for removal: the page isn't flattened for that; the box still hides the rest.
+      cropOnly.add(item.id);
+      warnings.add(`On page ${pages.indexOf(item) + 1}, content outside the crop box was hidden but not deleted, because ${plan.fallback.replace(/redaction mark/g, 'crop edge')}.`);
+      continue;
+    }
     if (plan.fallback) {
       redacted.add(item.id);
       const after = input.ocr?.[ocrKey(item)] ? 'Its recognized text is kept.' : 'Its text is no longer selectable.';
@@ -215,12 +225,15 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
       opts.onProgress?.(`Redacting page ${outPages.length + 1}…`);
       const { page, native } = await rasterizeRedacted(out, input.docs[item.src], item, byPage.get(item.id) ?? [], res);
       page.setRotation(degrees(item.rotation));
-      outPages.push({ item, page, m: [1, 0, 0, -1, 0, item.h], raster: native });
+      const m: Matrix = [1, 0, 0, -1, 0, item.h];
+      if (item.crop) setCrop(page, m, item.crop);
+      outPages.push({ item, page, m, raster: native });
     } else {
       const k = cursor.get(item.src) ?? 0;
       cursor.set(item.src, k + 1);
       const page = out.addPage(copies.get(item.src)![k]);
       page.setRotation(degrees((item.baseRotate + item.rotation) % 360));
+      if (item.crop) setCrop(page, item.m, item.crop);
       outPages.push({ item, page, m: item.m });
     }
   }
@@ -235,9 +248,9 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     // remove it like any other text (it also skips what they cover itself).
     const ocr = input.ocr?.[ocrKey(item)];
     if (ocr) addOcrText(out, page, m, ocr, objs);
-    if (!objs.length) continue;
+    const marks = marksFor(item);
+    if (!objs.length && !marks.length) continue;
     opts.onProgress?.(`Writing page ${i + 1} of ${outPages.length}…`);
-    const marks = marksOn(objs);
     // Redaction first: it works on the page exactly as the plan saw it.
     if (marks.length && !raster) {
       opts.onProgress?.(`Redacting page ${i + 1}…`);
@@ -442,6 +455,19 @@ export async function loadLib(bytes: Uint8Array, password?: string) {
     }
     throw e;
   }
+}
+
+/** Writes a page's crop box; with `remove`, the media box shrinks to it too. */
+function setCrop(page: PDFPage, m: Matrix, c: CropBox) {
+  const inv = invertMatrix(m);
+  const a = applyMatrix(inv, c.x, c.y);
+  const b = applyMatrix(inv, c.x + c.w, c.y + c.h);
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  const w = Math.abs(b.x - a.x);
+  const h = Math.abs(b.y - a.y);
+  page.setCropBox(x, y, w, h);
+  if (c.remove) page.setMediaBox(x, y, w, h);
 }
 
 /** Paint order, matching the editor: whiteouts, shapes, text, redactions. */

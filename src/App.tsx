@@ -67,6 +67,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   x: 'redact',
   f: 'fieldText',
   k: 'link',
+  c: 'crop',
 };
 
 export function App() {

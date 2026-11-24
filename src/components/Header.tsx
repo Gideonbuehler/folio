@@ -36,8 +36,9 @@ import {
   Send,
   ListChecks,
   Cloud,
+  Crop,
 } from 'lucide-react';
-import { actions, insertBlankPage, redo, setTheme, setZoom, undo, useStore, zoomStep, ZOOM_STEPS } from '../store';
+import { actions, insertBlankPage, redo, setTheme, setTool, setZoom, undo, useStore, zoomStep, ZOOM_STEPS } from '../store';
 import { closeDoc, combinePdfs, extractPages, insertPdfPages, newBlankDocument, openPdf, openRecent, printDocument, saveDocument } from '../lib/commands';
 import { compareWith } from '../lib/compare';
 import { startCertSign } from '../lib/certflow';
@@ -88,6 +89,7 @@ export function Header() {
       { label: 'Organize pages', icon: <LayoutGrid size={I} />, onClick: () => set({ organize: true }) },
       { label: 'Insert blank page', icon: <CopyPlus size={I} />, onClick: () => insertBlankPage(s.currentPage + 1) },
       { label: 'Insert pages from file…', icon: <FilePlus2 size={I} />, onClick: () => insertPdfPages() },
+      { label: 'Crop pages', icon: <Crop size={I} />, shortcut: 'C', onClick: () => setTool('crop') },
       {
         label: 'Extract current page…',
         icon: <FileOutput size={I} />,

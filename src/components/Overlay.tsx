@@ -36,10 +36,10 @@ import { adoptLink, describeTarget, followLink, originalLinks, type OriginalLink
 
 const { get, set } = actions;
 
-const CAPTURE: Tool[] = ['editText', 'text', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'note', 'whiteout', 'redact', 'certSign', 'link', ...(Object.keys(FIELD_TOOLS) as FieldTool[])];
+const CAPTURE: Tool[] = ['editText', 'text', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'note', 'whiteout', 'redact', 'certSign', 'link', 'crop', ...(Object.keys(FIELD_TOOLS) as FieldTool[])];
 
 type Draft =
-  | { kind: 'box'; tool: 'rect' | 'ellipse' | 'whiteout' | 'redact' | 'certSign' | 'link' | FieldTool; r: Rect }
+  | { kind: 'box'; tool: 'rect' | 'ellipse' | 'whiteout' | 'redact' | 'certSign' | 'link' | 'crop' | FieldTool; r: Rect }
   | { kind: 'line'; tool: 'line' | 'arrow'; x1: number; y1: number; x2: number; y2: number }
   | { kind: 'ink'; pts: number[] };
 
@@ -383,6 +383,25 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
       );
       return;
     }
+    if (t === 'crop') {
+      // The box stays on the page; a click (two, for a double-click) draws nothing.
+      const clampPt = (p: Point) => ({ x: Math.max(0, Math.min(page.w, p.x)), y: Math.max(0, Math.min(page.h, p.y)) });
+      const a = clampPt(start);
+      let r: Rect = { x: a.x, y: a.y, w: 0, h: 0 };
+      setDraft({ kind: 'box', tool: t, r });
+      drag(
+        (p) => {
+          r = rectFromPoints(a, clampPt(p));
+          setDraft({ kind: 'box', tool: t, r });
+        },
+        () => {
+          setDraft(null);
+          if (r.w * zoom < 8 || r.h * zoom < 8) return;
+          set({ dialog: { kind: 'crop', page: page.id, rect: r } });
+        },
+      );
+      return;
+    }
     if (t === 'link') {
       let r: Rect = { x: start.x, y: start.y, w: 0, h: 0 };
       setDraft({ kind: 'box', tool: t, r });
@@ -542,6 +561,10 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
     if (get().editing) set({ editing: null });
 
     switch (tool) {
+      case 'crop':
+        set({ selection: [], openNote: null });
+        startDraw('crop', pt);
+        return;
       case 'link': {
         if (obj?.type === 'link') {
           startMove(obj, e, pt);
@@ -604,6 +627,11 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
+    if (tool === 'crop') {
+      e.stopPropagation();
+      set({ dialog: { kind: 'crop', page: page.id, rect: page.crop } });
+      return;
+    }
     const id = (e.target as Element).closest('[data-id]')?.getAttribute('data-id');
     const obj = id ? objects.find((o) => o.id === id) : undefined;
     if (!obj) return;
@@ -699,7 +727,8 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
             free.images.map((m, i) => <rect key={`i${i}`} className="editable-box img" x={m.visible.x} y={m.visible.y} width={m.visible.w} height={m.visible.h} />)}
           {hoverRect && <rect className="hover-line" x={hoverRect.x - 1.5} y={hoverRect.y - 1.5} width={hoverRect.w + 3} height={hoverRect.h + 3} rx={1.5} />}
           {linkMode && <LinkBoxes links={links} originals={origLinks} />}
-          {draft && <DraftShape d={draft} />}
+          {tool === 'crop' && page.crop && !draft && <CropShade page={page} r={page.crop} />}
+          {draft && <DraftShape d={draft} page={page} />}
         </g>
       </svg>
       <div className="ov-html ov-ui" style={htmlStyle}>
@@ -774,7 +803,7 @@ function useEditables(page: PageItem, pdfPage: PDFPageProxy | null, enabled: boo
   return state;
 }
 
-function DraftShape({ d }: { d: Draft }) {
+function DraftShape({ d, page }: { d: Draft; page: PageItem }) {
   const s = useStore((st) => st.style);
   if (d.kind === 'ink') return <path d={inkPath(d.pts)} fill="none" stroke={s.inkColor} strokeWidth={s.inkWidth} strokeLinecap="round" strokeLinejoin="round" opacity={s.opacity} />;
   if (d.kind === 'line') {
@@ -783,6 +812,7 @@ function DraftShape({ d }: { d: Draft }) {
   const { r } = d;
   if (isFieldTool(d.tool) || d.tool === 'certSign') return <rect x={r.x} y={r.y} width={r.w} height={r.h} className="draft-field" />;
   if (d.tool === 'link') return <rect x={r.x} y={r.y} width={r.w} height={r.h} className="link-box draft" />;
+  if (d.tool === 'crop') return <CropShade page={page} r={r} />;
   if (d.tool === 'whiteout') return <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="#fff" className="draft-outline" />;
   if (d.tool === 'redact') return <rect x={r.x} y={r.y} width={r.w} height={r.h} className="redact-box" />;
   const props = { fill: s.fill ?? 'none', stroke: s.stroke, strokeWidth: s.width, opacity: 0.85 };
@@ -949,4 +979,17 @@ function useOriginalLinks(page: PageItem, pdfPage: PDFPageProxy | null, enabled:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, pdfPage, doc, page.m, pages]);
   return enabled ? links : NO_LINKS;
+}
+
+/** While cropping: the page outside the box shaded, and the box's edge. */
+function CropShade({ page, r }: { page: PageItem; r: Rect }) {
+  const outer = `M0 0H${page.w}V${page.h}H0Z`;
+  const inner = `M${r.x} ${r.y}V${r.y + r.h}H${r.x + r.w}V${r.y}Z`;
+  return (
+    <>
+      <path className="crop-shade" d={`${outer}${inner}`} fillRule="evenodd" />
+      <rect className="crop-edge-under" x={r.x} y={r.y} width={r.w} height={r.h} />
+      <rect className="crop-edge" x={r.x} y={r.y} width={r.w} height={r.h} />
+    </>
+  );
 }
