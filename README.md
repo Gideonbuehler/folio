@@ -172,6 +172,15 @@ Building needs Rust (stable, MSVC) and the Visual Studio C++ build tools.
   outside the crop box**: then saving removes it with the redaction engine
   (text, images, drawings and annotations outside the box) and shrinks the
   page to the box.
+- **Split document** (Tools > Split document…): every N pages, by page ranges
+  (one file per range, such as `1-3, 4-6, 7-`), at each top-level bookmark
+  (files named after them; pages before the first bookmark go with it), or by
+  file size (each file takes as many pages as fit under the limit, found by
+  building trial versions; a page larger than the limit goes alone). The dialog
+  lists the files before splitting. Each part is built by the normal save path,
+  with your unsaved edits, and keeps the links and bookmarks that point inside
+  it. The desktop app asks for a folder (and before replacing files there);
+  browsers that can write to a folder do the same, others download a ZIP.
 - Compare (Tools > Compare with…): pick another version of the document to
   see the two side by side (scrolling together) or overlaid (what only the old
   version has in red, what only the new one has in blue). Pages are paired by

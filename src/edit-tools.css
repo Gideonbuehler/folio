@@ -158,3 +158,25 @@
 .crop-note {
   margin: -4px 0 0 46px;
 }
+
+/* Split */
+.split-number {
+  width: 110px;
+}
+.split-error {
+  color: var(--danger);
+}
+.split-preview ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 3px;
+  font-size: 12.5px;
+}
+.split-name {
+  color: var(--text);
+}
+.split-pages {
+  color: var(--text-3);
+}

@@ -135,12 +135,13 @@ export async function pickAndInsertImage() {
   for (const p of picked) await insertImageFile(p.file);
 }
 
-async function build(opts: ExportOptions = {}) {
+/** The open document as saving writes it; `progress` goes in front of the progress messages. */
+export async function build(opts: ExportOptions = {}, progress = '') {
   const s = get();
   const { buildPdf } = await import('./export');
   return buildPdf(
     { docs: s.docs, pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope, outline: s.outline ?? null },
-    { ...opts, onProgress: (t) => set({ busy: t }) },
+    { ...opts, onProgress: (t) => set({ busy: progress + t }) },
   );
 }
 

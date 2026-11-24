@@ -55,6 +55,13 @@ export async function chooseSavePath(suggested: string): Promise<string | null> 
   return save({ defaultPath: suggested, filters });
 }
 
+/** Asks for a folder (to save several files into). */
+export async function chooseFolder(): Promise<string | null> {
+  const { open } = await dialog();
+  const picked = await open({ directory: true, multiple: false });
+  return typeof picked === 'string' ? picked : null;
+}
+
 /** A yes/no question with a custom confirm button. */
 export async function askConfirm(message: string, okLabel: string): Promise<boolean> {
   if (!isDesktop) return window.confirm(message);

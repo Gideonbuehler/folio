@@ -37,6 +37,7 @@ import {
   ListChecks,
   Cloud,
   Crop,
+  Scissors,
 } from 'lucide-react';
 import { actions, insertBlankPage, redo, setTheme, setTool, setZoom, undo, useStore, zoomStep, ZOOM_STEPS } from '../store';
 import { closeDoc, combinePdfs, extractPages, insertPdfPages, newBlankDocument, openPdf, openRecent, printDocument, saveDocument } from '../lib/commands';
@@ -90,6 +91,7 @@ export function Header() {
       { label: 'Insert blank page', icon: <CopyPlus size={I} />, onClick: () => insertBlankPage(s.currentPage + 1) },
       { label: 'Insert pages from file…', icon: <FilePlus2 size={I} />, onClick: () => insertPdfPages() },
       { label: 'Crop pages', icon: <Crop size={I} />, shortcut: 'C', onClick: () => setTool('crop') },
+      { label: 'Split document…', icon: <Scissors size={I} />, onClick: () => set({ dialog: { kind: 'split' } }) },
       {
         label: 'Extract current page…',
         icon: <FileOutput size={I} />,

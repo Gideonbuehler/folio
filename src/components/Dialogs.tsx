@@ -18,6 +18,7 @@ import { DeclineDialog } from './SigningBar';
 import { ServicesDialog } from './ServicesDialog';
 import { LinkDialog } from './LinkDialog';
 import { CropDialog } from './CropDialog';
+import { SplitDialog } from './SplitDialog';
 import { parseRange } from '../lib/pageranges';
 
 const close = () => actions.set({ dialog: null });
@@ -66,7 +67,7 @@ export function DialogHost() {
     case 'crop':
       return <CropDialog key={`${dialog.page}:${JSON.stringify(dialog.rect ?? null)}`} page={dialog.page} rect={dialog.rect} />;
     case 'split':
-      return null;
+      return <SplitDialog />;
   }
 }
 
