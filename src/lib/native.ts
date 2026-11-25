@@ -3,6 +3,8 @@
  * Tauri modules are imported lazily so the web build doesn't depend on them.
  */
 
+import { SOURCE_EXT } from './sources';
+
 export const isDesktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 /** A file on disk, as opposed to a browser FileSystemFileHandle. */
@@ -39,9 +41,16 @@ function guessType(name: string) {
 const FILTERS = {
   pdf: [{ name: 'PDF document', extensions: ['pdf'] }],
   image: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+  any: [
+    { name: 'All supported files', extensions: Object.values(SOURCE_EXT).flat() },
+    { name: 'PDF document', extensions: SOURCE_EXT.pdf },
+    { name: 'Image', extensions: SOURCE_EXT.image },
+    { name: 'Word, Excel or PowerPoint', extensions: SOURCE_EXT.office },
+    { name: 'Text or Markdown', extensions: SOURCE_EXT.text },
+  ],
 };
 
-export async function chooseFiles(kind: 'pdf' | 'image', multiple: boolean): Promise<{ file: File; ref: PathRef }[]> {
+export async function chooseFiles(kind: 'pdf' | 'image' | 'any', multiple: boolean): Promise<{ file: File; ref: PathRef }[]> {
   const { open } = await dialog();
   const picked = await open({ multiple, directory: false, filters: FILTERS[kind] });
   const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
@@ -115,6 +124,41 @@ export async function startupFiles(): Promise<string[]> {
 export async function onOpenFiles(handler: (paths: string[]) => void) {
   const { listen } = await import('@tauri-apps/api/event');
   return listen<string[]>('open-files', (e) => handler(e.payload));
+}
+
+/* Converting other files to PDF. */
+
+/** Which converters are installed. */
+export interface OfficeStatus {
+  word: boolean;
+  excel: boolean;
+  powerpoint: boolean;
+  libreoffice: boolean;
+}
+
+export async function officeStatus(): Promise<OfficeStatus> {
+  const { invoke } = await core();
+  return invoke<OfficeStatus>('office_status');
+}
+
+const hexName = (s: string) => [...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/**
+ * Turns a Word, Excel or PowerPoint file into PDF bytes with Microsoft Office,
+ * or LibreOffice when Office (or that Office program) isn't installed.
+ */
+export async function officeConvert(file: File): Promise<Uint8Array> {
+  const { invoke } = await core();
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return new Uint8Array(await invoke<ArrayBuffer>('office_convert', bytes, { headers: { 'x-name': hexName(file.name) } }));
+}
+
+/** Decodes an image with Windows (WIC), for formats the web view can't read (HEIC). */
+export async function decodeImageNative(bytes: Uint8Array, ext: string): Promise<{ width: number; height: number; orientation: number; rgba: Uint8Array }> {
+  const { invoke } = await core();
+  const out = new Uint8Array(await invoke<ArrayBuffer>('decode_image', bytes, { headers: { 'x-ext': ext } }));
+  const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  return { width: dv.getUint32(0, true), height: dv.getUint32(4, true), orientation: dv.getUint32(8, true), rgba: out.subarray(12) };
 }
 
 export async function setWindowTitle(title: string) {

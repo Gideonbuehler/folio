@@ -5,6 +5,7 @@
  * <input type=file> and downloads elsewhere.
  */
 import { chooseFiles, chooseSavePath, isDesktop, writePath, baseNameOf, type PathRef } from './native';
+import { ACCEPT_ALL, SOURCE_EXT } from './sources';
 
 type Handle = FileSystemFileHandle;
 
@@ -28,15 +29,29 @@ export interface Picked {
   handle: FileRef | null;
 }
 
-export async function pickFiles(opts: { multiple?: boolean; accept?: 'pdf' | 'image' } = {}): Promise<Picked[]> {
+/** Every file Create PDF reads, for the browser's file picker (PDFs keep their handles). */
+const ANY_TYPES = [
+  {
+    description: 'PDFs, images, Office and text files',
+    accept: {
+      'application/pdf': ['.pdf'],
+      'image/*': SOURCE_EXT.image.map((e) => `.${e}`),
+      'application/octet-stream': SOURCE_EXT.office.map((e) => `.${e}`),
+      'text/plain': SOURCE_EXT.text.map((e) => `.${e}`),
+    },
+  },
+];
+
+/** 'any' takes PDFs and everything Create PDF can turn into one. */
+export async function pickFiles(opts: { multiple?: boolean; accept?: 'pdf' | 'image' | 'any' } = {}): Promise<Picked[]> {
   const accept = opts.accept ?? 'pdf';
   if (isDesktop) {
     const chosen = await chooseFiles(accept, !!opts.multiple);
     return chosen.map((c) => ({ file: c.file, handle: c.ref }));
   }
-  if (w.showOpenFilePicker && accept === 'pdf') {
+  if (w.showOpenFilePicker && accept !== 'image') {
     try {
-      const handles = await w.showOpenFilePicker({ multiple: !!opts.multiple, types: PDF_TYPES });
+      const handles = await w.showOpenFilePicker({ multiple: !!opts.multiple, types: accept === 'any' ? ANY_TYPES : PDF_TYPES });
       return Promise.all(handles.map(async (h) => ({ file: await h.getFile(), handle: h })));
     } catch (e) {
       if ((e as Error).name === 'AbortError') return [];
@@ -47,7 +62,7 @@ export async function pickFiles(opts: { multiple?: boolean; accept?: 'pdf' | 'im
     const input = document.createElement('input');
     input.type = 'file';
     input.multiple = !!opts.multiple;
-    input.accept = accept === 'pdf' ? 'application/pdf,.pdf' : 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
+    input.accept = accept === 'pdf' ? 'application/pdf,.pdf' : accept === 'any' ? ACCEPT_ALL : 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
     input.onchange = () => resolve(Array.from(input.files ?? []).map((file) => ({ file, handle: null })));
     input.oncancel = () => resolve([]);
     input.click();

@@ -38,9 +38,10 @@ import {
   Cloud,
   RefreshCw,
   BadgeInfo,
+  FileInput,
 } from 'lucide-react';
 import { actions, insertBlankPage, redo, setTheme, setZoom, undo, useStore, zoomStep, ZOOM_STEPS } from '../store';
-import { closeDoc, combinePdfs, extractPages, insertPdfPages, newBlankDocument, openPdf, openRecent, printDocument, saveDocument } from '../lib/commands';
+import { closeDoc, combinePdfs, createPdfFromFiles, extractPages, insertPdfPages, newBlankDocument, openPdf, openRecent, printDocument, saveDocument } from '../lib/commands';
 import { compareWith } from '../lib/compare';
 import { startCertSign } from '../lib/certflow';
 import { openPrepare } from '../lib/prepare';
@@ -69,6 +70,7 @@ export function Header() {
   const fileItems = (): MenuItem[] => [
     { label: 'Open…', icon: <FolderOpen size={I} />, shortcut: `${MOD}+O`, onClick: openPdf },
     { label: 'Combine files…', icon: <Files size={I} />, onClick: combinePdfs },
+    { label: 'Create PDF from files…', icon: <FileInput size={I} />, onClick: createPdfFromFiles },
     { label: 'New blank document', icon: <FilePlus2 size={I} />, onClick: newBlankDocument },
     { label: 'Signature requests…', icon: <ListChecks size={I} />, onClick: () => set({ dialog: { kind: 'requests' } }) },
     { label: 'Signing services…', icon: <Cloud size={I} />, onClick: () => set({ dialog: { kind: 'services' } }) },

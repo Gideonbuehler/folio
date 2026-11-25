@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isPlaceableImage } from '../lib/sources';
 import { ChevronDown, ChevronUp, Copy, EyeOff, Highlighter, Strikethrough, Underline } from 'lucide-react';
 import type { Obj, PageItem } from '../types';
 import { actions, scrollToPage, setViewportProbe, toast, useStore, ZOOM_MAX, ZOOM_MIN } from '../store';
@@ -248,7 +249,7 @@ export function Viewer() {
 
   /* Dropping an image onto a page places it there. */
   const onDrop = (e: React.DragEvent) => {
-    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
+    const files = [...e.dataTransfer.files].filter((f) => isPlaceableImage(f.type));
     if (!files.length) return;
     e.preventDefault();
     e.stopPropagation();
@@ -289,7 +290,7 @@ export function Viewer() {
       onPointerUp={onPointerUp}
       onDoubleClick={onDoubleClick}
       onDragOver={(e) => {
-        if ([...e.dataTransfer.items].some((i) => i.type.startsWith('image/'))) {
+        if ([...e.dataTransfer.items].some((i) => isPlaceableImage(i.type))) {
           e.preventDefault();
           e.stopPropagation();
         }
