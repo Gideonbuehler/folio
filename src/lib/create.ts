@@ -10,6 +10,7 @@ import type { PDFDocument } from '@cantoo/pdf-lib';
 import { actions, insertDocuments, openDocuments, toast } from '../store';
 import type { Picked } from './files';
 import { isDesktop, officeConvert, officeStatus, type OfficeStatus } from './native';
+import { recognizeText } from './ocr';
 import { extOf, OFFICE_NAME, officeApp, PAPER, sourceKind, type PageSize, type SourceKind } from './sources';
 
 const { set } = actions;
@@ -50,7 +51,7 @@ export function converterFor(name: string, st: OfficeStatus | null): { by: strin
   if (!st) return { error: 'Converting Word, Excel and PowerPoint files needs the Folio desktop app' };
   if (st[app]) return { by: `Microsoft ${OFFICE_NAME[app]}` };
   if (st.libreoffice) return { by: 'LibreOffice' };
-  return { error: 'Needs Microsoft Office or LibreOffice, and neither is installed' };
+  return { error: `Needs Microsoft ${OFFICE_NAME[app]} or LibreOffice, and neither is installed` };
 }
 
 /** A CSV file with nothing to open it in is laid out as plain text instead. */
@@ -220,10 +221,7 @@ export async function createPdf(files: File[], opts: CreateOptions): Promise<str
     const usable = files.filter((f) => sourceKind(f));
     // A new document isn't saved anywhere yet.
     set({ fileName: usable.length === 1 ? `${stem(usable[0].name)}.pdf` : 'Combined.pdf', dirty: true });
-    if (opts.ocr) {
-      const { recognizeText } = await import('./ocr');
-      void recognizeText();
-    }
+    if (opts.ocr) void recognizeText();
   }
   reportFailures(failed, !!id);
   return id;

@@ -1,6 +1,6 @@
 /* Create PDF */
-.create-lede {
-  margin: 0 0 8px;
+.modal-body .create-lede {
+  margin: 0 0 -6px;
 }
 .create-list {
   margin: 0;
@@ -57,13 +57,15 @@
 .create-tools {
   display: flex;
   gap: 4px;
-  margin: 6px 0 14px;
+  margin: -6px 0 0;
 }
-.create-hint {
-  margin: 2px 0 0 46px;
+.modal-body .create-hint {
+  /* Under the toggle's label: track (32px) plus its gap (10px). */
+  margin: -14px 0 0 42px;
 }
-.create-note {
-  margin: 14px 0 0;
+/* Office availability, in a box when it needs attention. */
+.modal-body .create-note {
+  margin: 0;
   padding: 10px 12px;
   border-radius: var(--radius);
   background: var(--panel-2);

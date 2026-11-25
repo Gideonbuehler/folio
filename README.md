@@ -53,6 +53,14 @@ To uninstall, use Settings > Apps > Installed apps.
   editable, with recognition running on your computer.
 - **Compare.** See two versions side by side or overlaid, with changed words
   and visual differences highlighted.
+- **Create PDFs from other files.** File > Create PDF from files, or drop them
+  on the window. Images (PNG, JPEG, WebP, GIF, BMP, TIFF including multi-page
+  scans, and HEIC in the desktop app) become a page each, at the image's own
+  size or on Letter or A4; JPEGs are kept as they are and turned the right way
+  up. Plain text and Markdown are laid out as pages. Word, Excel and
+  PowerPoint files are converted by Microsoft Office or LibreOffice, whichever
+  is installed (desktop app only). Several files become one document in the
+  order you choose, and scans can have their text recognized straight away.
 - **Organize pages.** Reorder, rotate, duplicate, insert, extract and delete
   pages, and combine several PDFs into one.
 - **Reduce file size.** Shrink oversized images and drop duplicate and unneeded
