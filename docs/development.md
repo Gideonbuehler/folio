@@ -225,6 +225,12 @@ them together (here `eng+deu`). Language codes are listed in
 - Annotate: highlight, underline, strikethrough (select text, or use the
   pop-up that appears), sticky notes, comments on anything. These are saved as
   real PDF annotations.
+- Stamp (toolbar, or P): Approved, Draft, Confidential and the other usual ones,
+  stamps that add your name, the date and the time, and your own from text or a
+  picture. Click to place one, or drag to size it. Your own stamps are kept on
+  this device (IndexedDB, key `stamps`). They are saved as Stamp annotations
+  with the PDF standard's names where it has one, drawn upright on rotated
+  pages, and with their wording as the annotation's text.
 - Draw: pen, rectangle, ellipse, line, arrow, text boxes, images, whiteout.
 - Fill & sign: fill form fields, then draw, type or upload a signature, and add
   dates or check marks.
@@ -479,6 +485,9 @@ them together (here `eng+deu`). Language codes are listed in
 - `src/lib/formfields.ts`: writes designed form fields as AcroForm fields;
   `src/lib/forms.ts` names them and makes them fillable in place
 - `src/components/Overlay.tsx`: all on-page interaction (tools, Edit mode, selection)
+- `src/lib/stamps.ts`: stamp designs, layout and placement, shared by the editor
+  (`StampShape` in `objects.tsx`) and the saved appearance (`stampForm` in
+  `export.ts`); `src/components/Stamps.tsx` the palette and the New stamp dialog
 - `src/lib/ocr.ts`, `src/lib/ocrModel.ts`, `src/lib/ocrPdf.ts`: text recognition,
   how recognized words join the page text, and the invisible text layer on save
 - `test/`: the regression suite; `fixtures.ts` builds its PDFs, `helpers.ts`

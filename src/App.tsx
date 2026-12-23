@@ -61,6 +61,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   t: 'text',
   u: 'highlight',
   n: 'note',
+  p: 'stamp',
   d: 'ink',
   r: 'rect',
   o: 'ellipse',

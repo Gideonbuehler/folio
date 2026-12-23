@@ -1,0 +1,108 @@
+/* Stamps, comment threads and the Comments panel's filters. */
+
+/* Stamps */
+.stamp text {
+  font-kerning: none;
+  font-variant-ligatures: none;
+  user-select: none;
+}
+.stamp-draft {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.stamp-palette {
+  width: 372px;
+  max-height: min(620px, calc(100vh - 120px));
+  overflow: auto;
+  padding: 6px 10px 12px;
+}
+.stamp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  margin-top: 6px;
+}
+.stamp-head .menu-heading {
+  padding: 0 2px;
+}
+.stamp-name {
+  width: 150px;
+  height: 28px;
+  font-size: 12.5px;
+}
+.stamp-none {
+  margin: 0 2px 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.stamp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+/* Stamps are drawn for paper, so they sit on white in the dark theme too. */
+.stamp-tile {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 52px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+.stamp-tile:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+.stamp-tile:focus-visible,
+.stamp-tile.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+.stamp-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.stamp-own {
+  position: relative;
+}
+.stamp-del {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+}
+.stamp-own:hover .stamp-del,
+.stamp-del:focus-visible {
+  opacity: 1;
+}
+.stamp-stage {
+  display: grid;
+  place-items: center;
+  height: 130px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+  color: #555d6c;
+}
+.stamp-text {
+  height: auto;
+  padding: 7px 10px;
+  resize: none;
+}
+.stamp-kept {
+  font-size: 12px;
+}
+.stamp-stage .stamp-preview {
+  max-width: 250px;
+}

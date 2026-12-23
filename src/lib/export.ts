@@ -44,7 +44,7 @@ import {
   drawObject,
 } from '@cantoo/pdf-lib';
 import { AnnotationMode } from 'pdfjs-dist';
-import type { Bookmark, CropBox, DocMeta, FillObj, ImageObj, Matrix, Obj, PageItem, Rect, SourceDoc, TextObj } from '../types';
+import type { Bookmark, CropBox, DocMeta, FillObj, ImageObj, Matrix, Obj, PageItem, Rect, SourceDoc, StampObj, TextObj } from '../types';
 import { applyMatrix, arrowHead, invertMatrix, markupQuads, NOTE_SIZE } from './geometry';
 import { firstBaseline, layoutText, LINE_HEIGHT, measureText, TEXT_PAD } from './fonts';
 import { covers, faceBytes, fontChain, ignorable, loadFontsFor, splitRuns, uncovered, type Face } from './fontdb';
@@ -61,6 +61,7 @@ import { clearSignatures } from './certsign';
 import { applyLinks, pageDest, tagLinks } from './linkpdf';
 import { outlineSource, pruneOutline, sourceOutline } from './bookmarks';
 import { cropStrips } from './crop';
+import { layoutStamp, stampInner, stampMatrix, stampTexts, stampWords, STAMP_TINT } from './stamps';
 import { signedAt, signerById, signingDate, STAMP_PREFIX, writeEnvelope, type Envelope, type EnvelopeField } from './envelope';
 
 export interface ExportInput {
@@ -119,7 +120,7 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
   const cropOnly = new Set<string>();
   const marksFor = (item: PageItem) => [...marksOn(byPage.get(item.id) ?? []), ...(item.crop?.remove && !cropOnly.has(item.id) ? cropStrips(item) : [])];
   const marked = pages.filter((p) => byPage.get(p.id)?.some((o) => o.type === 'redact') || p.crop?.remove);
-  const texts = pages.flatMap((p) => byPage.get(p.id) ?? []).filter((o): o is TextObj => o.type === 'text');
+  const texts = pages.flatMap((p) => byPage.get(p.id) ?? []).flatMap((o): Parameters<typeof loadFontsFor>[0] => (o.type === 'text' ? [o] : o.type === 'stamp' ? stampTexts([o]) : []));
   if (texts.length) {
     // Text is measured and embedded with the same fonts the editor showed.
     opts.onProgress?.('Loading fonts…');
@@ -286,7 +287,7 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
         stamped.add(o.stamp.field);
         continue;
       }
-      const isComment = o.type === 'highlight' || o.type === 'underline' || o.type === 'strike' || o.type === 'note';
+      const isComment = o.type === 'highlight' || o.type === 'underline' || o.type === 'strike' || o.type === 'note' || o.type === 'stamp';
       if (isComment && !opts.flattenComments) annots.push(o);
       else if (o.type === 'note') continue;
       else if (o.type === 'whiteout' && o.erase && native.has(o.id)) continue;
@@ -295,7 +296,7 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     }
     content.sort((a, b) => layer(a) - layer(b));
     if (content.length) await drawContent(out, page, m, content, res, native);
-    for (const o of annots) addAnnotation(out, page, m, o);
+    for (const o of annots) await addAnnotation(out, page, m, o, res);
   }
 
   /* 4b. Links: originals point at their pages' new copies; edited and new links are written. */
@@ -471,10 +472,11 @@ function setCrop(page: PDFPage, m: Matrix, c: CropBox) {
   if (c.remove) page.setMediaBox(x, y, w, h);
 }
 
-/** Paint order, matching the editor: whiteouts, shapes, text, redactions. */
+/** Paint order, matching the editor: whiteouts, shapes, text, stamps, redactions. */
 function layer(o: Obj) {
   if (o.type === 'whiteout') return 0;
-  if (o.type === 'redact') return 3;
+  if (o.type === 'redact') return 4;
+  if (o.type === 'stamp') return 3;
   if (o.type === 'text') return 2;
   return 1;
 }
@@ -688,11 +690,80 @@ async function objectOps(page: PDFPage, o: Obj, res: Resources): Promise<PDFOper
       if (o.type === 'highlight') ops.unshift(setGraphicsState(gs(page.doc, page, Math.min(o.opacity, 0.45), true)));
       return ops;
     }
+    case 'stamp': {
+      // Only reached when comments are flattened.
+      const name = page.node.newXObject('Stamp', await stampForm(page.doc, o, res));
+      return [concatTransformationMatrix(...mul([1, 0, 0, -1, 0, stampInner(o).h], stampMatrix(o))), drawObject(name)];
+    }
     case 'note':
     case 'field':
     case 'link':
       return [];
   }
+}
+
+/** A rectangle with rounded corners. */
+function roundedRect(x: number, y: number, w: number, h: number, r: number): PDFOperator[] {
+  const k = r * (1 - KAPPA);
+  return [
+    moveTo(x + r, y),
+    lineTo(x + w - r, y),
+    appendBezierCurve(x + w - k, y, x + w, y + k, x + w, y + r),
+    lineTo(x + w, y + h - r),
+    appendBezierCurve(x + w, y + h - k, x + w - k, y + h, x + w - r, y + h),
+    lineTo(x + r, y + h),
+    appendBezierCurve(x + k, y + h, x, y + h - k, x, y + h - r),
+    lineTo(x, y + r),
+    appendBezierCurve(x, y + k, x + k, y, x + r, y),
+    closePath(),
+  ];
+}
+
+/** A stamp drawn upright in its own box (origin bottom-left), as a form XObject; `matrix` turns it for a rotated page. */
+async function stampForm(doc: PDFDocument, o: StampObj, res: Resources, matrix?: Matrix): Promise<PDFRef> {
+  const box = stampInner(o);
+  const ops: PDFOperator[] = [setGraphicsState(PDFName.of('GS0'))];
+  const resources: Record<string, unknown> = {};
+  if (o.src) {
+    resources.XObject = { Im0: (await res.image(o.src)).ref };
+    ops.push(concatTransformationMatrix(box.w, 0, 0, box.h, 0, 0), drawObject('Im0'));
+  } else {
+    const l = layoutStamp(o);
+    const frame = roundedRect(l.stroke / 2, l.stroke / 2, Math.max(0, box.w - l.stroke), Math.max(0, box.h - l.stroke), l.radius);
+    ops.push(
+      setFillingRgbColor(...rgb(o.color)),
+      setStrokingRgbColor(...rgb(o.color)),
+      setLineWidth(l.stroke),
+      pushGraphicsState(),
+      setGraphicsState(PDFName.of('GS1')),
+      ...frame,
+      fill(),
+      popGraphicsState(),
+      ...frame,
+      stroke(),
+      beginText(),
+    );
+    const fonts = new Map<PDFFont, string>();
+    for (const line of l.lines) {
+      const chain = fontChain(line.style);
+      const missing = uncovered(chain, line.text);
+      if (missing.length) res.warn(`Some characters (${missing.slice(0, 6).join(' ')}) aren't in Folio's fonts and may show as boxes in the saved file.`);
+      ops.push(setTextMatrix(1, 0, 0, 1, line.x, box.h - line.y));
+      for (const run of visualRuns(chain, line.text)) {
+        const font = await res.font(run.face);
+        if (!fonts.has(font)) fonts.set(font, `F${fonts.size}`);
+        ops.push(setFontAndSize(fonts.get(font)!, line.size), showText(font.encodeText(run.text)));
+      }
+    }
+    ops.push(endText());
+    resources.Font = Object.fromEntries([...fonts].map(([font, key]) => [key, font.ref]));
+  }
+  resources.ExtGState = {
+    GS0: { Type: 'ExtGState', ca: o.opacity, CA: o.opacity },
+    GS1: { Type: 'ExtGState', ca: o.opacity * STAMP_TINT },
+  };
+  const form = doc.context.formXObject(ops, { BBox: [0, 0, box.w, box.h], ...(matrix ? { Matrix: matrix } : {}), Resources: resources } as Parameters<typeof doc.context.formXObject>[1]);
+  return doc.context.register(form);
 }
 
 const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
@@ -871,7 +942,7 @@ export function applyContentEdits(_doc: PDFDocument, page: PDFPage, m: Matrix, o
 /* Annotations                                                          */
 /* ------------------------------------------------------------------ */
 
-function addAnnotation(doc: PDFDocument, page: PDFPage, m: Matrix, o: Obj) {
+async function addAnnotation(doc: PDFDocument, page: PDFPage, m: Matrix, o: Obj, res: Resources) {
   const ctx = doc.context;
   const inv = invertMatrix(m);
   const toPdf = (x: number, y: number) => applyMatrix(inv, x, y);
@@ -897,6 +968,26 @@ function addAnnotation(doc: PDFDocument, page: PDFPage, m: Matrix, o: Obj) {
       C: rgb(o.color),
       Open: false,
       Subj: 'Note',
+    });
+    page.node.addAnnot(ctx.register(dict));
+    return;
+  }
+  if (o.type === 'stamp') {
+    const [a, b] = [toPdf(o.x, o.y), toPdf(o.x + o.w, o.y + o.h)];
+    // Readers fit the turned appearance box to the rectangle, so only the turn matters here.
+    const [ma, mb, mc, md] = mul(mul([1, 0, 0, -1, 0, 0], stampMatrix(o)), inv);
+    const turned = Math.abs(mb) > 1e-6 || ma < 0;
+    const dict = ctx.obj({
+      ...common,
+      Subtype: 'Stamp',
+      Name: o.name,
+      Rect: [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)],
+      C: rgb(o.color),
+      CA: o.opacity,
+      Subj: 'Stamp',
+      // Without a comment, what the stamp says; other readers list and read this out.
+      ...(o.comment || !stampWords(o) ? {} : { Contents: PDFHexString.fromText(stampWords(o)) }),
+      AP: { N: await stampForm(doc, o, res, turned ? [ma, mb, mc, md, 0, 0] : undefined) },
     });
     page.node.addAnnot(ctx.register(dict));
     return;

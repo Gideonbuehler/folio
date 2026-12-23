@@ -111,6 +111,7 @@ export function objBounds(o: Obj, textSize?: (o: TextObj) => { w: number; h: num
     case 'redact':
     case 'field':
     case 'link':
+    case 'stamp':
       return { x: o.x, y: o.y, w: o.w, h: o.h };
     case 'line':
     case 'arrow': {
@@ -194,6 +195,7 @@ export function resizeObj(o: Obj, from: Rect, to: Rect): Partial<Obj> {
     case 'redact':
     case 'field':
     case 'link':
+    case 'stamp':
       return { x: to.x, y: to.y, w: Math.max(2, to.w), h: Math.max(2, to.h) } as Partial<Obj>;
     default:
       return {};

@@ -11,6 +11,7 @@ export const OBJ_LABEL: Record<ObjType, string> = {
   underline: 'Underline',
   strike: 'Strikethrough',
   note: 'Note',
+  stamp: 'Stamp',
   image: 'Image',
   whiteout: 'Whiteout',
   redact: 'Redaction',

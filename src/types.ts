@@ -153,6 +153,26 @@ export interface ImageObj extends Base {
   stamp?: { field: string; signer: string };
 }
 
+/** A rubber stamp; saved as a standard Stamp annotation (see lib/stamps.ts). */
+export interface StampObj extends Base {
+  type: 'stamp';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The annotation's /Name: one of the PDF standard's stamp names, or Folio's own. */
+  name: string;
+  /** What the stamp says; a custom stamp may have several lines. */
+  label: string;
+  /** Second line of a dynamic stamp: who placed it, and when. */
+  detail?: string;
+  color: string;
+  /** A picture stamp's image (data URL), shown instead of the text. */
+  src?: string;
+  /** Clockwise turn within the box, so a stamp stands upright on a page rotated in Folio. */
+  turn?: Rotation;
+}
+
 export interface FillObj extends Base {
   type: 'whiteout' | 'redact';
   x: number;
@@ -229,7 +249,7 @@ export interface Bookmark {
   italic?: boolean;
 }
 
-export type Obj = BoxObj | LineObj | InkObj | TextObj | MarkupObj | NoteObj | ImageObj | FillObj | FieldObj | LinkObj;
+export type Obj = BoxObj | LineObj | InkObj | TextObj | MarkupObj | NoteObj | ImageObj | StampObj | FillObj | FieldObj | LinkObj;
 export type ObjType = Obj['type'];
 
 export type Tool =
@@ -246,6 +266,7 @@ export type Tool =
   | 'line'
   | 'arrow'
   | 'note'
+  | 'stamp'
   | 'whiteout'
   | 'redact'
   /** Drawing the box for a certificate signature. */
@@ -311,6 +332,8 @@ export type Dialog =
   /** Crop pages, starting from a box on one page (a drawn box, or the page's crop). */
   | { kind: 'crop'; page: string; rect?: Rect }
   | { kind: 'split' }
+  /** Making a custom stamp. */
+  | { kind: 'stamp' }
   | { kind: 'certSign' }
   | { kind: 'signatures' }
   | { kind: 'shortcuts' }
