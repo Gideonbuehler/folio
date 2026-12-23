@@ -109,20 +109,22 @@ function OutBar({ env, tab, tracked }: { env: Envelope; tab: string; tracked: bo
           <strong>{me.name}</strong> · {doneCount} of {mine.length} field{mine.length === 1 ? '' : 's'} done
           {required ? <em> · {required} required left</em> : ''}
         </span>
-        {todo.length > 0 && (
-          <button type="button" className="sig-bar-btn" onClick={() => goToNext(tab)}>
-            Next <ChevronRight size={14} />
+        <div className="sig-bar-actions">
+          {todo.length > 0 && (
+            <button type="button" className="sig-bar-btn" onClick={() => goToNext(tab)}>
+              Next <ChevronRight size={14} />
+            </button>
+          )}
+          <button type="button" className={`sig-bar-btn ${required ? '' : 'primary'}`} onClick={() => void finishSigning()}>
+            Finish
           </button>
-        )}
-        <button type="button" className={`sig-bar-btn ${required ? '' : 'primary'}`} onClick={() => void finishSigning()}>
-          Finish
-        </button>
-        <button type="button" className="sig-bar-link" onClick={() => actions.set({ dialog: { kind: 'decline' } })}>
-          Decline
-        </button>
-        <button type="button" className="sig-bar-x" aria-label="Stop signing" onClick={() => stopSigning(tab)}>
-          <X size={14} />
-        </button>
+          <button type="button" className="sig-bar-link" onClick={() => actions.set({ dialog: { kind: 'decline' } })}>
+            Decline
+          </button>
+          <button type="button" className="sig-bar-x" aria-label="Stop signing" onClick={() => stopSigning(tab)}>
+            <X size={14} />
+          </button>
+        </div>
       </div>
     );
   }
@@ -205,14 +207,14 @@ function OutBar({ env, tab, tracked }: { env: Envelope; tab: string; tracked: bo
         </select>
       )}
       {me && (
-        <button type="button" className="sig-bar-btn primary" onClick={() => startSigning(tab, me.id)}>
-          Start signing
-        </button>
-      )}
-      {me && (
-        <button type="button" className="sig-bar-link" onClick={() => actions.set({ dialog: { kind: 'decline' } })}>
-          Decline
-        </button>
+        <div className="sig-bar-actions">
+          <button type="button" className="sig-bar-btn primary" onClick={() => startSigning(tab, me.id)}>
+            Start signing
+          </button>
+          <button type="button" className="sig-bar-link" onClick={() => actions.set({ dialog: { kind: 'decline' } })}>
+            Decline
+          </button>
+        </div>
       )}
     </div>
   );
@@ -271,7 +273,7 @@ function SpotView({ spot, zoom, env, mine, active, done, tab }: { spot: Spot; zo
         }}
       >
         {!done && (
-          <span style={{ fontSize: Math.max(9, Math.min(14, r.h * zoom * 0.32)) }}>
+          <span style={{ '--label': `${Math.max(9, Math.min(14, r.h * zoom * 0.32))}px` } as React.CSSProperties}>
             {spot.field.role === 'initials' ? 'Initial' : 'Sign'} <ChevronRight size={12} />
           </span>
         )}
@@ -279,7 +281,43 @@ function SpotView({ spot, zoom, env, mine, active, done, tab }: { spot: Spot; zo
     );
   }
   if (spot.field.role === 'date') return <div className={`sign-spot fixed ${active ? 'outlined' : ''}`} style={style} data-tip="Filled in with the date you sign" />;
-  return <div className={`sign-spot field ${active ? 'outlined' : ''} ${active && !done && spot.field.required ? 'todo' : ''}`} style={style} />;
+  return (
+    <>
+      <div className={`sign-spot field ${active ? 'outlined' : ''} ${active && !done && spot.field.required ? 'todo' : ''}`} style={style} />
+      {(spot.kind === 'checkbox' || spot.kind === 'text') && <FieldHit spot={spot} style={style} />}
+    </>
+  );
+}
+
+/**
+ * On touch screens a check box or text field can be a few pixels across at
+ * phone zoom: this gives it a finger-sized target that works the field below.
+ */
+function FieldHit({ spot, style }: { spot: Spot; style: React.CSSProperties }) {
+  const [typing, setTyping] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`sign-spot-hit ${typing ? 'off' : ''}`}
+      style={style}
+      tabIndex={-1}
+      aria-hidden
+      onClick={(e) => {
+        const input = e.currentTarget
+          .closest('.page')
+          ?.querySelector<HTMLInputElement>(`[data-annotation-id="${spot.annot}"] :is(input, textarea, select)`);
+        if (!input) return;
+        if (spot.kind === 'checkbox') {
+          input.click();
+          return;
+        }
+        // Out of the way while typing, so taps place the caret.
+        setTyping(true);
+        input.addEventListener('blur', () => setTyping(false), { once: true });
+        input.focus();
+      }}
+    />
+  );
 }
 
 /* ------------------------------------------------------------------ */

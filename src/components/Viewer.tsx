@@ -5,12 +5,14 @@ import { actions, scrollToPage, setViewportProbe, toast, useStore, ZOOM_MAX, ZOO
 import { clientToPage, displaySize } from '../lib/geometry';
 import { markupSelection, pageSelection, type MarkupKind } from '../lib/selection';
 import { insertImageFile } from '../lib/images';
+import { LINK_TOKEN } from '../lib/linkmode';
 import { PageView } from './PageView';
 import { requestEditAt } from './Overlay';
 
 const GAP = 16;
 const PAD_Y = 24;
 const PAD_X = 24;
+const PAD_X_PHONE = 8;
 const EMPTY: Obj[] = [];
 const MARKUP_TOOLS = ['highlight', 'underline', 'strike'];
 
@@ -64,14 +66,20 @@ export function Viewer() {
     return () => ro.disconnect();
   }, []);
 
+  // A signing link on a phone: every pixel of width goes to the page.
+  const padX = LINK_TOKEN && size.w && size.w < 640 ? PAD_X_PHONE : PAD_X;
+
   /* Fit modes recompute zoom as the window or document changes. */
   useEffect(() => {
     if (!fit || !size.w || !pages.length) return;
     const unit = computeLayout(pages, 1);
-    let z = (size.w - PAD_X * 2 - 4) / unit.maxW;
+    // On a phone, a landscape page among portrait ones would shrink them all: fit the usual page, and that one scrolls sideways.
+    const widths = unit.sizes.map((s) => s.w).sort((a, b) => a - b);
+    const fitW = padX === PAD_X_PHONE ? widths[Math.floor((widths.length - 1) / 2)] : unit.maxW;
+    let z = (size.w - padX * 2 - 4) / fitW;
     if (fit === 'page') {
       const cur = unit.sizes[Math.min(currentPage, pages.length - 1)];
-      z = Math.min((size.w - PAD_X * 2) / cur.w, (size.h - PAD_Y * 2) / cur.h);
+      z = Math.min((size.w - padX * 2) / cur.w, (size.h - PAD_Y * 2) / cur.h);
     }
     z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(z * 1000) / 1000));
     if (Math.abs(z - actions.get().zoom) > 0.001) actions.set({ zoom: z });
@@ -79,14 +87,18 @@ export function Viewer() {
   }, [fit, size.w, size.h, pages]);
 
   const layout = useMemo(() => computeLayout(pages, zoom), [pages, zoom]);
-  const contentW = Math.max(size.w, layout.maxW + PAD_X * 2);
-  const prev = useRef({ layout, zoom, pages, contentW });
+  const contentW = Math.max(size.w, layout.maxW + padX * 2);
+  // Pages are centered in the document's width; on a phone, in the screen's, so the page being read
+  // is in full view and only pages wider than the screen scroll sideways.
+  const viewW = size.w;
+  const leftOf = (w: number) => (padX === PAD_X_PHONE ? Math.max(padX, (viewW - w) / 2) : (contentW - w) / 2);
+  const prev = useRef({ layout, zoom, pages, contentW, leftOf });
 
   /* Keep the point under the cursor (or the view center) fixed while zooming. */
   useLayoutEffect(() => {
     const el = ref.current!;
     const old = prev.current;
-    prev.current = { layout, zoom, pages, contentW };
+    prev.current = { layout, zoom, pages, contentW, leftOf };
     if (old.zoom === zoom || old.pages !== pages || !pages.length) {
       zoomAnchor = null;
       return;
@@ -101,11 +113,11 @@ export function Viewer() {
     let i = old.layout.tops.findIndex((t, k) => Y < t + old.layout.sizes[k].h + GAP);
     if (i < 0) i = pages.length - 1;
     const os = old.layout.sizes[i];
-    const oldLeft = (old.contentW - os.w) / 2;
+    const oldLeft = old.leftOf(os.w);
     const fx = (X - oldLeft) / os.w;
     const fy = (Y - old.layout.tops[i]) / os.h;
     const ns = layout.sizes[i];
-    const newLeft = (contentW - ns.w) / 2;
+    const newLeft = leftOf(ns.w);
     el.scrollTop = layout.tops[i] + fy * ns.h - ay;
     el.scrollLeft = newLeft + fx * ns.w - ax;
   }, [layout, zoom, pages, contentW]);
@@ -118,7 +130,13 @@ export function Viewer() {
     if (top === undefined) return;
     const restore = scrollReq.left !== undefined;
     const y = scrollReq.y && (scrollReq.y > 0 || restore) ? scrollReq.y * zoom : 0;
-    el.scrollTo({ top: top - 12 + y, left: scrollReq.left, behavior: 'auto' });
+    let left = scrollReq.left;
+    if (left === undefined && scrollReq.x !== undefined) {
+      // A spot off to the side of a zoomed-in page comes into view sideways too.
+      const x = leftOf(layout.sizes[scrollReq.page].w) + scrollReq.x * zoom;
+      if (x < el.scrollLeft + 24 || x > el.scrollLeft + el.clientWidth - 24) left = x - el.clientWidth / 2;
+    }
+    el.scrollTo({ top: top - 12 + y, left, behavior: 'auto' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollReq]);
 
@@ -167,6 +185,60 @@ export function Viewer() {
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
+  }, []);
+
+  /*
+   * Two-finger pinch on a touch screen (signing links; the page itself doesn't
+   * zoom there, see sign.css). The pages are scaled with CSS while the fingers
+   * move, then re-laid out at the new zoom once they lift.
+   */
+  useEffect(() => {
+    if (!LINK_TOKEN) return;
+    const el = ref.current!;
+    const content = el.firstElementChild as HTMLElement;
+    const mid = (t: TouchList) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+    let pinch: { d: number; at: { x: number; y: number }; zoom: number; scale: number; now: { x: number; y: number } } | null = null;
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      const at = mid(e.touches);
+      const r = el.getBoundingClientRect();
+      pinch = { d: dist(e.touches), at, zoom: actions.get().zoom, scale: 1, now: at };
+      content.style.transformOrigin = `${el.scrollLeft + at.x - r.left}px ${el.scrollTop + at.y - r.top}px`;
+    };
+    const move = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return;
+      if (e.cancelable) e.preventDefault();
+      const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, (pinch.zoom * dist(e.touches)) / pinch.d));
+      pinch.scale = z / pinch.zoom;
+      pinch.now = mid(e.touches);
+      content.style.transform = `translate(${pinch.now.x - pinch.at.x}px, ${pinch.now.y - pinch.at.y}px) scale(${pinch.scale})`;
+    };
+    const end = (e: TouchEvent) => {
+      if (!pinch || e.touches.length >= 2) return;
+      const p = pinch;
+      pinch = null;
+      content.style.transform = '';
+      content.style.transformOrigin = '';
+      if (Math.abs(p.scale - 1) < 0.01) return;
+      // Zoom around where the fingers started, then follow where they ended up.
+      setZoomAnchor(p.at.x, p.at.y);
+      actions.set({ zoom: Math.round(p.zoom * p.scale * 1000) / 1000, fit: null });
+      requestAnimationFrame(() => {
+        el.scrollLeft -= p.now.x - p.at.x;
+        el.scrollTop -= p.now.y - p.at.y;
+      });
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    return () => {
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', end);
+    };
   }, []);
 
   /* Visible pages, with a screen of overscan either side. */
@@ -306,7 +378,7 @@ export function Viewer() {
               index={i}
               zoom={zoom}
               top={layout.tops[i]}
-              left={(contentW - layout.sizes[i].w) / 2}
+              left={leftOf(layout.sizes[i].w)}
               objects={byPage.get(p.id) ?? EMPTY}
             />
           );

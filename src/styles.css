@@ -2030,6 +2030,10 @@ kbd {
   border: 1px solid var(--border-strong);
   background: #fff;
   overflow: hidden;
+  /* No text selection or long-press menu while signing with a finger. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .sig-pad canvas {
   position: absolute;

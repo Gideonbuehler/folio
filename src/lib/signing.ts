@@ -193,7 +193,7 @@ export function progress(tab: string | null) {
 
 export function goToSpot(spot: Spot) {
   const i = get().pages.findIndex((p) => p.id === spot.page);
-  if (i >= 0) scrollToPage(i, Math.max(0, spot.rect.y - 80));
+  if (i >= 0) scrollToPage(i, Math.max(0, spot.rect.y - 80), spot.rect.x + spot.rect.w / 2);
 }
 
 /** Goes to the next field still to fill in (required ones first). */
