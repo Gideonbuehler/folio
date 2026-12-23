@@ -31,7 +31,8 @@ const middleIn = (r: Rect, box: Rect) => r.x + r.w / 2 > box.x && r.x + r.w / 2 
 
 /** A detected place as a field that can be adjusted. The form already draws its line or box. */
 export function toField(d: Detected, page: string, author: string): FieldObj {
-  const f: FieldObj = { id: uid(), page, created: Date.now(), author, opacity: 1, type: 'field', kind: d.kind, x: d.x, y: d.y, w: d.w, h: d.h, name: d.name, fontSize: 0, bare: true };
+  // Text sized to a tall box would fill it with one word.
+  const f: FieldObj = { id: uid(), page, created: Date.now(), author, opacity: 1, type: 'field', kind: d.kind, x: d.x, y: d.y, w: d.w, h: d.h, name: d.name, fontSize: d.kind === 'multiline' ? 10 : 0, bare: true };
   if (d.full) f.tooltip = d.full;
   if (d.choice) f.choice = d.choice;
   if (d.comb) Object.assign(f, { comb: true, maxLength: d.comb });
