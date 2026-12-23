@@ -250,6 +250,9 @@ them together (here `eng+deu`). Language codes are listed in
     and sorts by page or date. Its badge counts comments only; form fields,
     signatures and other edits are under Type > Page edits, where they can get
     a comment. Filters start over for each document.
+  - Comment summary (the panel's button, or Tools > Review) makes a PDF listing
+    every comment by page, with its author, date, quoted text, status and
+    answers, and opens it in a new tab.
   - Edits of a file's comments are `ExistingObj`s: they hold only what changed
     and draw nothing.
 - Draw: pen, rectangle, ellipse, line, arrow, text boxes, images, whiteout.
@@ -512,6 +515,8 @@ them together (here `eng+deu`). Language codes are listed in
   saves them, and settles the annotations of copied pages (`adoptAnnotations`)
 - `src/components/Comments.tsx`: a thread's text, answers and status, its pop-up
   and its spots on the page; `CommentsPanel.tsx` is the panel
+- `src/lib/summary.ts`: the comment summary, laid out with `textpdf.ts`
+  (`addBlocks`)
 - `src/lib/stamps.ts`: stamp designs, layout and placement, shared by the editor
   (`StampShape` in `objects.tsx`) and the saved appearance (`stampForm` in
   `export.ts`); `src/components/Stamps.tsx` the palette and the New stamp dialog

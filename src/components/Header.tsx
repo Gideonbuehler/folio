@@ -31,6 +31,7 @@ import {
   Undo2,
   X,
   ChevronDown,
+  ClipboardList,
   CopyPlus,
   ScanText,
   FileText,
@@ -57,6 +58,7 @@ import { isDesktop } from '../lib/native';
 import { checkForUpdates } from '../lib/updates';
 import { IconButton, MenuButton, Popover, usePopover, type MenuItem } from './ui';
 import { UpdateButton } from './UpdateDialogs';
+import { summarize } from './CommentsPanel';
 import { setZoomAnchor } from './Viewer';
 import { BrandMark } from './BrandMark';
 
@@ -117,6 +119,7 @@ export function Header() {
       { label: 'Recognize text', icon: <ScanText size={I} />, disabled: !!useOcr.getState().job, onClick: () => void recognizeText() },
       { heading: 'Review' },
       { label: 'Compare with…', icon: <GitCompareArrows size={I} />, onClick: () => void compareWith() },
+      { label: 'Comment summary', icon: <ClipboardList size={I} />, onClick: summarize },
       { separator: true },
       { heading: 'Stamp & sign' },
       { label: 'Fill & sign…', icon: <Signature size={I} />, onClick: () => set({ dialog: { kind: 'signature' } }) },

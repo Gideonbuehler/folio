@@ -1,6 +1,6 @@
 /** The Comments panel: every comment in the document, whoever made it and wherever, as threads. */
 import { useEffect, useMemo, useRef } from 'react';
-import { ArrowDownUp, MessageSquareText, Trash2 } from 'lucide-react';
+import { ArrowDownUp, ClipboardList, MessageSquareText, Trash2 } from 'lucide-react';
 import type { ReviewState } from '../types';
 import { actions, scrollToPage, useStore } from '../store';
 import { NO_FILTER, removeThread, useCommentView, useThreads } from '../lib/comments';
@@ -18,6 +18,9 @@ function show(t: Thread) {
   const page = get().pages[t.index];
   scrollToPage(t.index, page?.rotation === 0 ? Math.max(0, t.box.y - 60) : undefined);
 }
+
+/** Makes the comment summary (the PDF writer loads when it's first needed). */
+export const summarize = () => void import('../lib/summary').then((m) => m.openSummary());
 
 /** The day a comment was made, for the headings when sorted by date. */
 function dayOf(t: number) {
@@ -54,6 +57,9 @@ export function CommentsPanel() {
       <div className="panel-head">
         <h3>Comments</h3>
         <div className="panel-actions">
+          <IconButton className="sm" tip="Summary as a PDF" disabled={!threads.length} onClick={summarize}>
+            <ClipboardList size={16} />
+          </IconButton>
           <MenuButton
             className="sort-btn"
             icon={<ArrowDownUp size={14} />}

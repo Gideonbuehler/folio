@@ -111,7 +111,7 @@ export async function startCreate(files: File[]) {
 /* ------------------------------------------------------------------ */
 
 /** Paper for text pages: Letter where it's the norm, A4 elsewhere. */
-function defaultPaper(): [number, number] {
+export function defaultPaper(): [number, number] {
   try {
     const region = new Intl.Locale(navigator.language).maximize().region ?? '';
     return ['US', 'CA', 'MX', 'PH', 'CL', 'CO', 'VE', 'GT', 'CR', 'PA', 'DO', 'PR', 'SV', 'NI'].includes(region) ? PAPER.letter : PAPER.a4;

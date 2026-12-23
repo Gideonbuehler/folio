@@ -33,12 +33,12 @@ interface Style {
   color?: RGB;
 }
 
-interface Span extends Style {
+export interface Span extends Style {
   text: string;
 }
 
-const INK = rgb(0.13, 0.13, 0.15);
-const MUTED = rgb(0.38, 0.4, 0.44);
+export const INK = rgb(0.13, 0.13, 0.15);
+export const MUTED = rgb(0.38, 0.4, 0.44);
 const LINK = rgb(0.06, 0.36, 0.78);
 const RULE = rgb(0.82, 0.83, 0.86);
 const CODE_BG = rgb(0.95, 0.955, 0.965);
@@ -47,7 +47,7 @@ const CODE_BG = rgb(0.95, 0.955, 0.965);
 /* Blocks                                                               */
 /* ------------------------------------------------------------------ */
 
-type Block =
+export type Block =
   | { kind: 'para'; spans: Span[]; size: number; before: number; after: number; indent: number; quote: number; marker?: string; keepSpaces?: boolean; heading?: number }
   | { kind: 'code'; lines: string[]; indent: number; quote: number }
   | { kind: 'rule'; indent: number; quote: number }
@@ -746,7 +746,11 @@ export async function addTextPages(doc: PDFDocument, source: string, opts: TextP
     .replace(/\r\n?/g, '\n')
     // Control characters other than tab, newline and form feed draw as boxes.
     .replace(/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/g, '');
-  const blocks = opts.markdown ? markdownBlocks(text) : plainBlocks(text);
+  return addBlocks(doc, opts.markdown ? markdownBlocks(text) : plainBlocks(text), { paper: opts.paper, margin: opts.markdown ? 64 : 54 });
+}
+
+/** Lays out blocks as pages added to `doc`. Returns how many were added. */
+export async function addBlocks(doc: PDFDocument, blocks: Block[], opts: { paper: [number, number]; margin: number }): Promise<number> {
   const fonts = new Fonts(doc);
   const spans: Span[] = [{ text: '•◦▪0123456789.' }, { text: 'x', mono: true }];
   for (const b of blocks) {
@@ -755,7 +759,7 @@ export async function addTextPages(doc: PDFDocument, source: string, opts: TextP
     else if (b.kind === 'table') spans.push(...b.head.flat(), ...b.rows.flat(2));
   }
   await fonts.load(spans);
-  const w = new Writer(doc, fonts, opts.paper, opts.markdown ? 64 : 54);
+  const w = new Writer(doc, fonts, opts.paper, opts.margin);
   render(w, fonts, blocks);
   return w.pages;
 }

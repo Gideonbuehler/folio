@@ -9,9 +9,10 @@ import type { ExistingObj, Obj, PageItem } from '../src/types';
 import { actions, deleteObjects, duplicatePages, undo, useStore } from '../src/store';
 import { addReply, editReply, fileComments, removeReply, removeThread, setCommentText, setStatus, threadsOf, useFileComments } from '../src/lib/comments';
 import { buildLive } from '../src/lib/live';
+import { buildSummary } from '../src/lib/summary';
 import { buildThreads, filterChoices, filterThreads, isComment, sortThreads, type Thread, type ThreadFilter } from '../src/lib/threads';
 import { acroForm, opaqueForm, plain, REVIEW, reviewed } from './fixtures';
-import { bytesContain, near, open, redaction, render, save, type Opened } from './helpers';
+import { bytesContain, near, open, pageTexts, redaction, render, save, textPositions, type Opened } from './helpers';
 
 // The store looks for the browser's file pickers when it loads; pdf.js must not find a window later.
 const g = globalThis as { window?: unknown };
@@ -438,5 +439,60 @@ describe('redaction', () => {
     const { bytes, warnings } = await save(o, [redaction(o.pages[0], { x: 60, y: 380, w: 240, h: 140 })]);
     expect(warnings.join()).toContain('Its earlier comments became part of the image.');
     expect(await says(bytes, 'About this page')).toBe(false);
+  });
+});
+
+describe('the summary', () => {
+  const paper: [number, number] = [612, 792];
+
+  it('lists every comment with its page, author, date, quoted text, status and answers', async () => {
+    const o = await start(await reviewed());
+    addReply(thread(REVIEW.sticky), 'Added on page 2.');
+    setStatus(thread(REVIEW.sticky), 'Rejected');
+    const p = o.pages[1].id;
+    actions.set({ objects: [...useStore.getState().objects, { ...base(p, 'n'), type: 'note', x: 72, y: 300, color: '#fcc419', comment: 'First line\nSecond line, für Übersicht' }] });
+    const bytes = await buildSummary(threads(), { name: 'budget.pdf', paper, now: Date.UTC(2026, 11, 23, 12) });
+    const text = (await pageTexts(bytes)).join('\n');
+    const flat = text.replace(/\s+/g, ' ');
+    expect(flat).toContain('budget.pdf');
+    expect(flat).toContain('9 comments · 3 replies · 1 rejected · 1 completed · 7 without a status');
+    expect(flat).toContain(`By Ana Ruiz, Ben Cole, ${ME}`);
+    // In reading order, each page's comments under its heading.
+    const at = (s: string) => {
+      expect(flat).toContain(s);
+      return flat.indexOf(s);
+    };
+    const order = ['Page 1', '1. Note · Ben Cole', REVIEW.sticky, 'Added on page 2.', '2. Underline · Ben Cole', '3. Highlight · Ana Ruiz', '4200', REVIEW.question, REVIEW.answer, REVIEW.thanks, '4. Replacement', 'costs', REVIEW.replacement, 'Page 2', '8. Note', 'First line', 'Page 3', REVIEW.last].map(at);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(flat).toContain(`Rejected by ${ME}`);
+    expect(flat).toContain('Completed by Ben Cole');
+    expect(flat).toContain(new Date(Date.UTC(2026, 2, 2, 9)).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }).replace(/\s+/g, ' '));
+    expect(text).toMatch(/First line\n+Second line, für Übersicht/);
+    // The stamp has neither text nor a quote.
+    expect(flat).toContain('No text');
+  });
+
+  it('runs over as many pages as it needs, inside the margins', async () => {
+    const o = await start(await plain(1));
+    const objects: Obj[] = Array.from({ length: 60 }, (_, i) => ({
+      ...base(o.pages[0].id, `n${i}`),
+      type: 'note',
+      x: 20,
+      y: 10 + i * 12,
+      color: '#fcc419',
+      comment: `Comment number ${i + 1}. ${'A long explanation that wraps. '.repeat(8)}`,
+      replies: [{ id: `r${i}`, author: 'Ben Cole', created: 0, text: 'Averyveryverylongwordwithoutanyspaces'.repeat(6) }],
+    }));
+    useStore.setState({ objects });
+    const bytes = await buildSummary(threads(), { name: 'long.pdf', paper });
+    const pages = await pageTexts(bytes);
+    expect(pages.length).toBeGreaterThan(5);
+    for (const n of [1, 30, 60]) expect(pages.join('\n')).toContain(`Comment number ${n}.`);
+    for (let i = 0; i < pages.length; i++)
+      for (const t of await textPositions(bytes, i)) {
+        expect(t.x).toBeGreaterThanOrEqual(53);
+        expect(t.x + t.w).toBeLessThanOrEqual(612 - 53);
+        expect(t.y).toBeGreaterThan(40);
+      }
   });
 });
