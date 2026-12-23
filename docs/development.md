@@ -344,6 +344,13 @@ them together (here `eng+deu`). Language codes are listed in
   scan first. Recognized text gives no font information, so Edit mode sets
   rewritten scan text in Helvetica, sized and stretched to match.
 
+- Export to Word rebuilds text that flows, so it isn't a pixel copy. Charts,
+  diagrams and logos become pictures (their labels aren't editable), page-wide
+  backgrounds and empty form boxes are left out, merged table cells come back as
+  separate cells, and text at an angle is left out with a note. Pages whose
+  text runs sideways are turned upright. PowerPoint export keeps the look
+  exactly, with the page as each slide's background.
+
 ## Layout
 
 - `src/lib/content.ts`: content-stream tokenizer, interpreter and rewriter
@@ -353,6 +360,12 @@ them together (here `eng+deu`). Language codes are listed in
   text is set in, measuring and line breaking, and reuse of fonts embedded in
   the PDF
 - `src/lib/reduce.ts`: Reduce file size (runs at the end of `buildPdf`)
+- `src/lib/office/`: export to Word, Excel and PowerPoint from the document as
+  saving would write it. `extract.ts` reads styled text, pictures, rules and
+  boxes from each page with pdf.js; `drawings.ts` finds charts and logos drawn
+  with shapes, which become pictures; `layout.ts` rebuilds columns, paragraphs,
+  lists and tables; `docx.ts`, `xlsx.ts` and `pptx.ts` write the files. The
+  middle two are pure geometry. Loaded only when an export starts
 - `src/lib/compare.ts`: page pairing, word diff and pixel diff behind
   `src/components/CompareView.tsx`
 - `src/lib/certsign.ts`: incremental signing and signature checks;

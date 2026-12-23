@@ -258,6 +258,7 @@ export type Dialog =
   | { kind: 'save'; saveAs: boolean; reduce?: boolean }
   | { kind: 'password'; name: string; retry: boolean; resolve: (pw: string | null) => void }
   | { kind: 'exportImages' }
+  | { kind: 'exportOffice'; format: 'docx' | 'xlsx' | 'pptx' }
   | { kind: 'field'; id: string }
   | { kind: 'certSign' }
   | { kind: 'signatures' }

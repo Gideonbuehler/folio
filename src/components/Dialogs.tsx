@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { Lock } from 'lucide-react';
 import type { DocMeta, FontFamily, Obj, PageItem, TextObj } from '../types';
 import { actions, commit, savePref, setMeta, setUserName, useStore } from '../store';
-import { currentSize, exportImages, saveDocument } from '../lib/commands';
+import { currentSize, exportImages, exportOffice, saveDocument } from '../lib/commands';
+import { isScanned } from '../lib/ocr';
+import { ocrKey } from '../lib/ocrModel';
+import type { OfficeFormat } from '../lib/office';
 import { REDUCE_PRESETS, type ReducePreset } from '../lib/reduce';
 import { settleGeometry } from '../lib/pdfjs';
 import { FONT_LABEL, measureText, useFontsVersion } from '../lib/fonts';
@@ -41,6 +44,8 @@ export function DialogHost() {
       return <PasswordDialog name={dialog.name} retry={dialog.retry} resolve={dialog.resolve} />;
     case 'exportImages':
       return <ExportImagesDialog />;
+    case 'exportOffice':
+      return <ExportOfficeDialog initial={dialog.format} />;
     case 'shortcuts':
       return <ShortcutsDialog />;
     case 'field':
@@ -601,6 +606,97 @@ function ExportImagesDialog() {
         />
       </Field>
       <p className="muted small">Several pages download as a ZIP archive.</p>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Export to Word, Excel, PowerPoint                                    */
+/* ------------------------------------------------------------------ */
+
+const OFFICE_HINT: Record<OfficeFormat, string> = {
+  docx: 'Text flows and stays editable: paragraphs, headings, lists, columns, tables and pictures.',
+  xlsx: 'Each table found on a page becomes a sheet.',
+  pptx: 'One slide per page: the page as the background, with its text in editable text boxes.',
+};
+
+/** Scanned pages among `ids` (or the whole document) whose text isn't recognized yet; checks at most 300. */
+function useUnrecognizedScans(ids: string[] | undefined) {
+  const [count, setCount] = useState(0);
+  const key = ids?.join(',') ?? '';
+  useEffect(() => {
+    let live = true;
+    const s = actions.get();
+    const want = ids ? new Set(ids) : null;
+    const pages = s.pages.filter((p) => (!want || want.has(p.id)) && !s.ocr[ocrKey(p)]).slice(0, 300);
+    void Promise.all(pages.map((p) => (s.docs[p.src] ? isScanned(s.docs[p.src], p) : false))).then((r) => live && setCount(r.filter(Boolean).length));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return count;
+}
+
+function ExportOfficeDialog({ initial }: { initial: OfficeFormat }) {
+  const pageSel = useStore((s) => s.pageSelection);
+  const [format, setFormat] = useState<OfficeFormat>(initial);
+  const [scope, setScope] = useState<'all' | 'current' | 'selected'>(pageSel.length > 1 ? 'selected' : 'all');
+  const [recognize, setRecognize] = useState(true);
+  const s = actions.get();
+  const ids =
+    scope === 'current' ? [s.pages[s.currentPage].id] : scope === 'selected' ? s.pages.filter((p) => pageSel.includes(p.id)).map((p) => p.id) : undefined;
+  const scans = useUnrecognizedScans(ids);
+  const go = () => {
+    close();
+    void exportOffice({ format, pageIds: ids, recognize: scans > 0 && recognize });
+  };
+  return (
+    <Modal
+      title="Export to Office"
+      onClose={close}
+      width={460}
+      footer={
+        <>
+          <span className="spacer" />
+          <Button onClick={close}>Cancel</Button>
+          <Button variant="primary" onClick={go}>
+            Export
+          </Button>
+        </>
+      }
+    >
+      <Field label="Format">
+        <Segmented
+          value={format}
+          onChange={setFormat}
+          options={[
+            { value: 'docx', label: 'Word' },
+            { value: 'xlsx', label: 'Excel' },
+            { value: 'pptx', label: 'PowerPoint' },
+          ]}
+        />
+      </Field>
+      <p className="muted small">{OFFICE_HINT[format]}</p>
+      <Field label="Pages">
+        <Segmented
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'current', label: 'Current' },
+            ...(pageSel.length ? [{ value: 'selected' as const, label: `Selected (${pageSel.length})` }] : []),
+          ]}
+        />
+      </Field>
+      {scans > 0 && (
+        <Toggle
+          checked={recognize}
+          onChange={setRecognize}
+          label={`Recognize text on ${scans === 1 ? 'the scanned page' : `${scans} scanned pages`} first`}
+        />
+      )}
+      <p className="muted small">The conversion runs on this device; your document isn’t uploaded.</p>
     </Modal>
   );
 }
