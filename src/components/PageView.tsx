@@ -8,6 +8,8 @@ import { measureText } from '../lib/fonts';
 import { IMAGE_RESOURCES, pageMeasured, viewportFor } from '../lib/pdfjs';
 import { pageText, pageTextKey } from '../lib/pagetext';
 import { linkServiceFor } from '../lib/links';
+import { attachForm } from '../lib/formlogic/fill';
+import { formModel } from '../lib/formlogic/model';
 import { getLive, pageLiveKeys, type LiveRender } from '../lib/live';
 import { ocrKey } from '../lib/ocrModel';
 import { Overlay } from './Overlay';
@@ -230,6 +232,7 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
     if (!pdfPage || !div || !doc) return;
     div.replaceChildren();
     let alive = true;
+    let detach: (() => void) | null = null;
     (async () => {
       const annotations = await pdfPage.getAnnotations({ intent: 'display' });
       if (!alive || !annotations.length) return;
@@ -271,9 +274,12 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
         layer.refreshCanvases();
       }
       setAnnotsDrawn((n) => n + 1);
+      const model = await formModel(doc.pdf);
+      if (alive && model) detach = attachForm(div, model);
     })().catch((e) => console.warn('Annotation layer failed', e));
     return () => {
       alive = false;
+      detach?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdfPage, doc, page.index, page.rotation, formsVersion]);

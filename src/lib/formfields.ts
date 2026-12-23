@@ -17,6 +17,7 @@ import {
   PDFName,
   PDFPage,
   PDFRadioGroup,
+  PDFString,
   PDFTextField,
   rectangle,
   rgb,
@@ -30,6 +31,8 @@ import {
   type PDFOperator,
 } from '@cantoo/pdf-lib';
 import type { FieldKind, FieldObj, Matrix, Rect } from '../types';
+import { parseInput, showValue, type FieldFormat } from './formlogic/format';
+import { formatScripts, type FieldScripts } from './formlogic/scripts';
 import { applyMatrix, invertMatrix } from './geometry';
 import { hexToRgb } from './util';
 
@@ -171,6 +174,21 @@ export function addFormFields(doc: PDFDocument, entries: FieldEntry[], warnings:
   return names;
 }
 
+/** The field's rules as the actions Acrobat runs. */
+function writeScripts(field: PDFField, scripts: FieldScripts) {
+  const { dict } = field.acroField;
+  const ctx = dict.context;
+  const aa = ctx.obj({});
+  for (const [key, js] of Object.entries(scripts)) if (js) aa.set(PDFName.of(key), ctx.obj({ S: 'JavaScript', JS: PDFString.of(js.replace(/[\\()]/g, '\\$&')) }));
+  dict.set(PDFName.of('AA'), aa);
+}
+
+/** A default as typed in the dialog, as the value to keep. */
+function acceptDefault(format: FieldFormat | undefined, text: string) {
+  const p = format ? parseInput(format, text) : { raw: text };
+  return 'raw' in p ? p.raw : text;
+}
+
 function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, font: PDFFont, name: string, kind: FieldKind, list: FieldEntry[], warnings: Set<string>) {
   const first = list[0].o;
   let field: PDFField;
@@ -183,13 +201,19 @@ function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, 
       if (limit) tf.setMaxLength(limit);
       if (limit && first.comb && !tf.isMultiline()) tf.enableCombing();
       if (first.fontSize > 0) tf.setFontSize(first.fontSize);
-      let value = first.value ? encodable(font, first.value, warnings) : '';
+      if (first.format) writeScripts(tf, formatScripts(first.format));
+      const raw = (first.value && acceptDefault(first.format, first.value)) || '';
+      let value = encodable(font, showValue(first.format, raw), warnings);
       if (limit) value = value.slice(0, limit);
-      if (value) {
-        tf.setText(value);
-        tf.acroField.dict.set(PDFName.of('DV'), PDFHexString.fromText(value));
-      }
+      if (value) tf.setText(value);
       for (const e of list) tf.addToPage(e.page, placement(e));
+      if (value) {
+        // The appearance shows the value formatted; the file keeps it as it is.
+        const kept = PDFHexString.fromText(value === showValue(first.format, raw) ? raw : value);
+        tf.acroField.dict.set(PDFName.of('V'), kept);
+        tf.acroField.dict.set(PDFName.of('DV'), kept);
+        form.markFieldAsClean(tf.ref);
+      }
       field = tf;
       break;
     }

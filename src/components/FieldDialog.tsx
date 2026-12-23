@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { FieldObj } from '../types';
 import { actions, commit, useStore } from '../store';
+import { parseInput, type FieldFormat } from '../lib/formlogic/format';
+import { FormatOptions, formatProblem } from './FormatOptions';
 import { Button, Field, Modal, Toggle } from './ui';
 import { FIELD_LABEL } from './labels';
 
@@ -26,12 +28,16 @@ function FieldForm({ o }: { o: FieldObj }) {
   const [bare, setBare] = useState(!!o.bare);
   const [maxLength, setMaxLength] = useState(o.maxLength ? String(o.maxLength) : '');
   const [comb, setComb] = useState(!!o.comb);
+  const [format, setFormat] = useState<FieldFormat | undefined>(o.format);
   const isText = o.kind === 'text' || o.kind === 'multiline';
   const optionList = options
     .split('\n')
     .map((v) => v.trim())
     .filter(Boolean);
-  const valid = !!name.trim() && (o.kind !== 'radio' || !!choice.trim()) && (o.kind !== 'dropdown' || optionList.length > 0);
+  const rules = o.kind === 'text' ? format : undefined;
+  const fits = rules && value ? parseInput(rules, value) : null;
+  const problem = formatProblem(rules) ?? (fits && 'problem' in fits ? `Default value: ${fits.problem}` : null);
+  const valid = !problem && !!name.trim() && (o.kind !== 'radio' || !!choice.trim()) && (o.kind !== 'dropdown' || optionList.length > 0);
 
   const apply = () => {
     if (!valid) return;
@@ -46,6 +52,7 @@ function FieldForm({ o }: { o: FieldObj }) {
       const limit = Math.max(0, Math.floor(Number(maxLength) || 0));
       patch.maxLength = limit || undefined;
       patch.comb = (o.kind === 'text' && limit > 0 && comb) || undefined;
+      patch.format = rules;
       patch.value = (limit ? value.slice(0, limit) : value) || undefined;
     }
     if (o.kind === 'dropdown') {
@@ -99,6 +106,7 @@ function FieldForm({ o }: { o: FieldObj }) {
       <Field label="Tooltip" hint="Shown when the pointer is over the field; also read out by screen readers.">
         <input className="input" value={tooltip} onChange={(e) => setTooltip(e.target.value)} />
       </Field>
+      {o.kind === 'text' && <FormatOptions format={format} onChange={setFormat} />}
       {o.kind === 'text' && (
         <Field label="Default value">
           <input className="input" value={value} onChange={(e) => setValue(e.target.value)} />
@@ -150,6 +158,7 @@ function FieldForm({ o }: { o: FieldObj }) {
       {o.kind === 'checkbox' && <Toggle checked={checked} onChange={setChecked} label="Checked by default" />}
       {o.kind === 'radio' && <Toggle checked={checked} onChange={setChecked} label="Selected by default" />}
       <Toggle checked={required} onChange={setRequired} label="Required" />
+      {problem && <p className="error">{problem}</p>}
       {!o.signer && <Toggle checked={!bare} onChange={(v) => setBare(!v)} label="Border and white background" />}
     </Modal>
   );

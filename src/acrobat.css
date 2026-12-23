@@ -77,6 +77,46 @@
   width: 96px;
 }
 
+/* ---------- Filling in fields ---------- */
+
+.field-note {
+  position: absolute;
+  z-index: 6;
+  max-width: 260px;
+  margin: 3px 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #343a46;
+  color: #fff;
+  font: 500 12px/1.35 var(--font);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  pointer-events: none;
+}
+
+.field-note.invalid {
+  background: #c92a2a;
+}
+
+.annotationLayer .textWidgetAnnotation :is(input, textarea)[aria-invalid='true'] {
+  outline: 1.5px solid #e03131;
+  outline-offset: -1px;
+}
+
+.format-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.format-options .row > .field {
+  flex: 1;
+}
+
+.format-sample {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
 /* ---------- Compare ---------- */
 
 .compare {

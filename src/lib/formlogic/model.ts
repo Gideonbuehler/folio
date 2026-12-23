@@ -1,0 +1,173 @@
+/**
+ * The fillable fields of one open document with their rules, and the values
+ * they have right now. Values live where pdf.js keeps them until the file is
+ * saved (the annotation storage): the raw value goes into the file, the
+ * formatted one into what the field shows.
+ */
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { parseInput, showValue, type FieldFormat, type Parsed } from './format';
+import { readFormat, type FieldScripts } from './scripts';
+
+export type FieldType = 'text' | 'checkbox' | 'radio' | 'combo' | 'list' | 'signature' | 'button';
+
+export interface FormField {
+  name: string;
+  type: FieldType;
+  /** Its widgets: the places on the pages it shows up in. */
+  widgets: { id: string; page: number; /** Check boxes and radio buttons: the value that stands for "on". */ on?: string }[];
+  /** The value in the file. */
+  initial: string;
+  readOnly: boolean;
+  multiline?: boolean;
+  /** 0 when there is no limit. */
+  maxLength: number;
+  /** Dropdowns and lists: what can be chosen. */
+  choices?: { value: string; label: string }[];
+  format?: FieldFormat;
+  /** Triggers with scripts Folio doesn't follow. */
+  foreign: string[];
+}
+
+/** What pdf.js reports about one widget. */
+interface FieldObject {
+  id: string;
+  type: string;
+  name: string;
+  value?: unknown;
+  page?: number;
+  editable?: boolean;
+  multiline?: boolean;
+  charLimit?: number;
+  exportValues?: unknown;
+  items?: { displayValue?: string; exportValue?: string }[] | null;
+  actions?: Map<string, string[]> | null;
+}
+
+const TYPES: Record<string, FieldType> = { text: 'text', checkbox: 'checkbox', radiobutton: 'radio', combobox: 'combo', listbox: 'list', signature: 'signature', button: 'button' };
+
+function scriptsOf(actions: FieldObject['actions']): { scripts: FieldScripts; more: string[] } {
+  const all = (key: string) => (actions?.get(key) ?? []).filter((s) => typeof s === 'string' && s.trim());
+  const [format, keystroke, validate, calculate] = ['Format', 'Keystroke', 'Validate', 'Calculate'].map(all);
+  // pdf.js moves the keystroke script of date fields over to the format scripts.
+  const scripts = { F: format[0], K: keystroke[0] ?? format[1], V: validate[0], C: calculate[0] };
+  const more = [format.length > (keystroke.length ? 1 : 2) && 'F', keystroke.length > 1 && 'K', validate.length > 1 && 'V', calculate.length > 1 && 'C'].filter((k): k is string => !!k);
+  return { scripts, more };
+}
+
+export class FormModel {
+  readonly fields = new Map<string, FormField>();
+  readonly byWidget = new Map<string, FormField>();
+  private watchers = new Set<(changed: Set<string>) => void>();
+
+  constructor(
+    private readonly pdf: Pick<PDFDocumentProxy, 'annotationStorage'>,
+    objects: Map<string, FieldObject[]>,
+  ) {
+    for (const [name, all] of objects) {
+      const list = all.filter((o) => TYPES[o.type]);
+      if (!list.length) continue;
+      const first = list[0];
+      const type = TYPES[first.type];
+      const { scripts, more } = scriptsOf(first.actions);
+      const { format, foreign } = type === 'text' || type === 'combo' ? readFormat(scripts) : { format: undefined, foreign: [] };
+      const f: FormField = {
+        name,
+        type,
+        widgets: list.map((o) => ({ id: o.id, page: o.page ?? 0, ...(type === 'checkbox' || type === 'radio' ? { on: String(o.exportValues ?? 'Yes') } : {}) })),
+        initial: '',
+        readOnly: list.every((o) => o.editable === false),
+        multiline: first.multiline,
+        maxLength: first.charLimit || 0,
+        foreign: [...foreign, ...more],
+        ...(format ? { format } : {}),
+      };
+      if (type === 'checkbox' || type === 'radio') f.initial = list.find((o) => o.value && o.value !== 'Off' && o.value === o.exportValues)?.value as string ?? '';
+      else if (typeof first.value === 'string') f.initial = first.value;
+      if (first.items) f.choices = first.items.map((i) => ({ value: i.exportValue ?? i.displayValue ?? '', label: i.displayValue ?? i.exportValue ?? '' }));
+      this.fields.set(name, f);
+      for (const w of f.widgets) this.byWidget.set(w.id, f);
+    }
+  }
+
+  private stored(id: string): unknown {
+    return (this.pdf.annotationStorage.getRawValue(id) as { value?: unknown } | undefined)?.value;
+  }
+
+  /** Whether the field's value was changed since the file was opened. */
+  touched(f: FormField) {
+    return f.widgets.some((w) => this.stored(w.id) !== undefined);
+  }
+
+  /** The value as it will be saved. Check boxes and radio buttons: the chosen one's value, or nothing. */
+  raw(f: FormField): string {
+    if (f.type === 'checkbox' || f.type === 'radio') {
+      return (
+        f.widgets.find((w) => {
+          const v = this.stored(w.id);
+          return v === undefined ? !!f.initial && f.initial === w.on : v === true || (typeof v === 'string' && v === w.on);
+        })?.on ?? ''
+      );
+    }
+    for (const w of f.widgets) {
+      const v = this.stored(w.id);
+      if (v !== undefined) return Array.isArray(v) ? (v as unknown[]).map(String).join('\n') : v === null ? '' : String(v);
+    }
+    return f.initial;
+  }
+
+  /** The value as the field shows it. */
+  shown(f: FormField): string {
+    return showValue(f.format, this.raw(f));
+  }
+
+  /** What is wrong with the value the field has, if anything. */
+  problem(f: FormField): string | null {
+    const p = f.format && f.type === 'text' ? parseInput(f.format, this.shown(f)) : null;
+    return p && 'problem' in p ? p.problem : null;
+  }
+
+  /** Stores what someone typed: as the value it stands for, or as typed while it isn't right. */
+  type(f: FormField, text: string): Parsed {
+    const p: Parsed = f.format ? parseInput(f.format, text) : { raw: text };
+    this.store(f, 'raw' in p ? p.raw : text, 'raw' in p);
+    this.changed([f.name]);
+    return p;
+  }
+
+  private store(f: FormField, raw: string, fits: boolean) {
+    const formattedValue = f.format && fits && raw ? showValue(f.format, raw) : undefined;
+    for (const w of f.widgets) this.pdf.annotationStorage.setValue(w.id, { value: raw, formattedValue });
+  }
+
+  /** Follows up on changed values and tells whoever shows them. */
+  changed(names: Iterable<string>) {
+    const all = new Set(names);
+    for (const w of this.watchers) w(all);
+  }
+
+  watch(fn: (changed: Set<string>) => void) {
+    this.watchers.add(fn);
+    return () => void this.watchers.delete(fn);
+  }
+}
+
+const models = new WeakMap<PDFDocumentProxy, Promise<FormModel | null>>();
+
+/** The document's form; null when it has none. */
+export function formModel(pdf: PDFDocumentProxy): Promise<FormModel | null> {
+  let m = models.get(pdf);
+  if (!m) {
+    m = pdf
+      .getFieldObjects()
+      .then((objects: unknown) => {
+        const map = objects instanceof Map ? objects : new Map(Object.entries(objects ?? {}));
+        return map.size ? new FormModel(pdf, map as Map<string, FieldObject[]>) : null;
+      })
+      .catch((e) => {
+        console.warn('Form fields could not be read', e);
+        return null;
+      });
+    models.set(pdf, m);
+  }
+  return m;
+}
