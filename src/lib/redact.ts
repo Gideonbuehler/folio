@@ -8,13 +8,14 @@
  * changes. Pages with content that can't be removed this way are flattened
  * instead, as a safe fallback.
  */
-import { PDFArray, PDFDict, PDFName, PDFNumber, type PDFDocument, type PDFPage } from '@cantoo/pdf-lib';
+import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, type PDFDocument, type PDFPage } from '@cantoo/pdf-lib';
 import type { PDFPageProxy } from 'pdfjs-dist';
 import type { FillObj, Matrix, Obj, PageItem, Rect } from '../types';
 import { applyMatrix, objBounds } from './geometry';
 import { measureText } from './fonts';
 import { analyzePage, ContentEdits, overlap, quadRect, redactRun, type OpRef, type RunItem, type TextRun } from './content';
 import { findImages, redactedImage } from './pdfjs';
+import { removeWithThreads } from './commentpdf';
 
 export interface RedactionPlan {
   /** Why the page has to be flattened instead, or null when it doesn't. */
@@ -170,13 +171,23 @@ function whollyUnder(r: Rect, marks: Rect[]) {
 const PATH_OPS = new Set(['m', 'l', 'c', 'v', 'y', 'h', 're', 'S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*']);
 const isPathOp = (op: string) => PATH_OPS.has(op);
 
-/** Links, comments and form widgets touching a mark are deleted. */
+/**
+ * Links, comments and form widgets touching a mark are deleted, comments with
+ * their whole thread: an answer left behind would keep the comment in the file.
+ */
 function removeAnnotations(doc: PDFDocument, page: PDFPage, m: Matrix, marks: Rect[]) {
   const annots = page.node.Annots();
   if (!annots) return;
+  const gone = new Set<string>();
+  const here = new Set(annots.asArray().map((v) => v.toString()));
   for (let i = annots.size() - 1; i >= 0; i--) {
-    const dict = doc.context.lookup(annots.get(i));
+    const ref = annots.get(i);
+    const dict = doc.context.lookup(ref);
     if (!(dict instanceof PDFDict)) continue;
+    // Popups and answers go with their comment, wherever their own box is.
+    const popup = dict.get(PDFName.of('Subtype'))?.toString() === '/Popup';
+    const above = popup ? dict.get(PDFName.of('Parent')) : dict.get(PDFName.of('RT'))?.toString() !== '/Group' ? dict.get(PDFName.of('IRT')) : undefined;
+    if (above && here.has(above.toString())) continue;
     const rect = dict.lookupMaybe(PDFName.of('Rect'), PDFArray);
     if (!rect || rect.size() < 4) continue;
     const [x1, y1, x2, y2] = rect.asArray().map((v) => (doc.context.lookup(v) as PDFNumber)?.asNumber?.() ?? 0);
@@ -189,6 +200,9 @@ function removeAnnotations(doc: PDFDocument, page: PDFPage, m: Matrix, marks: Re
       ],
       m,
     );
-    if (touches(r, marks)) annots.remove(i);
+    if (!touches(r, marks)) continue;
+    if (ref instanceof PDFRef) gone.add(ref.tag);
+    else annots.remove(i);
   }
+  removeWithThreads(doc, page, gone);
 }

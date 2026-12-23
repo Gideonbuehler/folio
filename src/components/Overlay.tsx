@@ -33,6 +33,7 @@ import { defaultFieldRect, isFieldTool } from './FormTools';
 import { newField } from '../lib/forms';
 import { placeSignatureBox } from '../lib/certflow';
 import { placeStamp, useStamps } from '../lib/stamps';
+import { FileCommentSpots } from './Comments';
 import { adoptLink, describeTarget, followLink, originalLinks, type OriginalLink } from '../lib/linkedit';
 
 const { get, set } = actions;
@@ -721,6 +722,9 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
     >
+      <div className="ov-html ov-ui" style={htmlStyle}>
+        <FileCommentSpots page={page} zoom={zoom} live={tool === 'select' || tool === 'hand'} />
+      </div>
       <svg className="ov-svg" viewBox={view} preserveAspectRatio="none">
         <g transform={tx}>
           {objects.map((o) => (o.type === 'whiteout' && (!o.erase || needsCover(o)) ? <BaseShape key={o.id} o={o} /> : null))}

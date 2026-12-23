@@ -74,7 +74,7 @@ export async function contentBox(doc: SourceDoc, page: PageItem, objects: Obj[],
   canvas.width = canvas.height = 0;
   let box: Rect | null = x2 >= 0 ? { x: x1 / scale, y: y1 / scale, w: (x2 + 1 - x1) / scale, h: (y2 + 1 - y1) / scale } : null;
   for (const o of objects) {
-    if (o.type === 'link' || o.type === 'note') continue;
+    if (o.type === 'link' || o.type === 'note' || o.type === 'existing') continue;
     const b = objBounds(o, measureText);
     box = box ? union(box, b) : b;
   }

@@ -1,4 +1,5 @@
 import type { FieldKind, ObjType } from '../types';
+import type { ThreadKind } from '../lib/threads';
 
 export const OBJ_LABEL: Record<ObjType, string> = {
   rect: 'Rectangle',
@@ -17,6 +18,17 @@ export const OBJ_LABEL: Record<ObjType, string> = {
   redact: 'Redaction',
   field: 'Form field',
   link: 'Link',
+  existing: 'Comment',
+};
+
+/** Comments, including kinds only other apps make. */
+export const KIND_LABEL: Record<ThreadKind, string> = {
+  ...OBJ_LABEL,
+  text: 'Text box',
+  shape: 'Shape',
+  insertion: 'Insertion',
+  replacement: 'Replacement',
+  attachment: 'Attachment',
 };
 
 export const FIELD_LABEL: Record<FieldKind, string> = {

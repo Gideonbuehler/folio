@@ -13,7 +13,6 @@ import {
   ReplaceAll,
   WholeWord,
   X,
-  MessageSquareText,
 } from 'lucide-react';
 import type { Obj } from '../types';
 import {
@@ -26,17 +25,14 @@ import {
   runSearch,
   scrollToPage,
   toast,
-  updateObjects,
   useStore,
   type SidebarTab,
 } from '../store';
-import { objBounds } from '../lib/geometry';
-import { measureText } from '../lib/fonts';
 import { ContextMenu, IconButton } from './ui';
 import { Thumb } from './Thumb';
 import { pageMenuItems } from './pageMenu';
-import { OBJ_LABEL } from './labels';
 import { BookmarksPanel } from './BookmarksPanel';
+import { CommentsPanel } from './CommentsPanel';
 
 const { get, set } = actions;
 
@@ -231,106 +227,6 @@ function PagesPanel() {
       </div>
       {grid.menuEl}
     </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Bookmarks                                                           */
-/* ------------------------------------------------------------------ */
-
-/* ------------------------------------------------------------------ */
-/* Comments                                                            */
-/* ------------------------------------------------------------------ */
-
-function timeAgo(t: number) {
-  const s = (Date.now() - t) / 1000;
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return new Date(t).toLocaleDateString();
-}
-
-function CommentsPanel() {
-  const pages = useStore((s) => s.pages);
-  const objects = useStore((s) => s.objects);
-  const selection = useStore((s) => s.selection);
-  const [filter, setFilter] = useState<'all' | 'comments'>('all');
-  const pageIndex = useMemo(() => new Map(pages.map((p, i) => [p.id, i])), [pages]);
-
-  const list = useMemo(() => {
-    const isComment = (o: Obj) => o.type === 'note' || o.type === 'highlight' || o.type === 'underline' || o.type === 'strike' || !!o.comment;
-    return objects
-      .filter((o) => o.type !== 'link' && pageIndex.has(o.page) && (filter === 'all' || isComment(o)))
-      .map((o) => ({ o, i: pageIndex.get(o.page)!, b: objBounds(o, measureText) }))
-      .sort((a, b) => a.i - b.i || a.b.y - b.b.y || a.b.x - b.b.x);
-  }, [objects, pageIndex, filter]);
-
-  let lastPage = -1;
-  return (
-    <>
-      <PanelHead title="Comments">
-        <select className="select sm" value={filter} onChange={(e) => setFilter(e.target.value as 'all' | 'comments')} aria-label="Filter">
-          <option value="all">All edits</option>
-          <option value="comments">Comments</option>
-        </select>
-      </PanelHead>
-      <div className="panel-body comments">
-        {!list.length && (
-          <div className="empty-state">
-            <MessageSquareText size={28} />
-            <p>No {filter === 'all' ? 'edits' : 'comments'} yet.</p>
-            <p className="muted">Select text to highlight it, or use the Sticky note tool to leave a comment.</p>
-          </div>
-        )}
-        {list.map(({ o, i, b }) => {
-          const head = i !== lastPage ? <div className="comment-page">Page {i + 1}</div> : null;
-          lastPage = i;
-          return (
-            <div key={o.id}>
-              {head}
-              <CommentCard
-                o={o}
-                active={selection.includes(o.id)}
-                onFocus={() => {
-                  set({ selection: [o.id], editing: null });
-                  const page = pages[i];
-                  scrollToPage(i, page.rotation === 0 ? Math.max(0, b.y - 60) : undefined);
-                }}
-              />
-            </div>
-          );
-        })}
-      </div>
-    </>
-  );
-}
-
-function CommentCard({ o, active, onFocus }: { o: Obj; active: boolean; onFocus: () => void }) {
-  const [text, setText] = useState(o.comment ?? '');
-  useEffect(() => setText(o.comment ?? ''), [o.comment]);
-  const color = 'color' in o ? o.color : 'stroke' in o && typeof o.stroke === 'string' ? o.stroke : 'var(--text-3)';
-  const quote = o.type === 'text' ? o.text : 'text' in o ? o.text : undefined;
-  return (
-    <div className={`comment-card ${active ? 'active' : ''}`} onClick={onFocus}>
-      <div className="comment-head">
-        <span className="comment-dot" style={{ background: color }} />
-        <strong>{OBJ_LABEL[o.type]}</strong>
-        <span className="muted">
-          {o.author || 'Me'} · {timeAgo(o.created)}
-        </span>
-      </div>
-      {quote && <blockquote>{quote.length > 160 ? `${quote.slice(0, 160)}…` : quote}</blockquote>}
-      <textarea
-        className="comment-input"
-        rows={text ? Math.min(6, text.split('\n').length + 1) : 1}
-        placeholder="Add a comment…"
-        value={text}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => text !== (o.comment ?? '') && updateObjects([o.id], { comment: text })}
-        onKeyDown={(e) => e.stopPropagation()}
-      />
-    </div>
   );
 }
 

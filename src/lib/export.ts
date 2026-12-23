@@ -45,7 +45,7 @@ import {
 } from '@cantoo/pdf-lib';
 import { AnnotationMode } from 'pdfjs-dist';
 import type { Bookmark, CropBox, DocMeta, FillObj, ImageObj, Matrix, Obj, PageItem, Rect, SourceDoc, StampObj, TextObj } from '../types';
-import { applyMatrix, arrowHead, invertMatrix, markupQuads, NOTE_SIZE } from './geometry';
+import { applyMatrix, arrowHead, invertMatrix, markupQuads, NOTE_SIZE, objBounds } from './geometry';
 import { firstBaseline, layoutText, LINE_HEIGHT, measureText, TEXT_PAD } from './fonts';
 import { covers, faceBytes, fontChain, ignorable, loadFontsFor, splitRuns, uncovered, type Face } from './fontdb';
 import { analyzePage, ContentEdits, isolateImage, mul, overlap, quadRect, silenceRun, wrapInTransform, type ImageHit } from './content';
@@ -59,6 +59,8 @@ import { reduceDocument, type ReduceOptions, type ReduceStats } from './reduce';
 import { addFormFields, encodable, type FieldEntry } from './formfields';
 import { clearSignatures } from './certsign';
 import { applyLinks, pageDest, tagLinks } from './linkpdf';
+import { addThread, adoptAnnotations, applyCommentEdits, hasComments, type Adopted } from './commentpdf';
+import { hasThread, isComment, pageRect } from './threads';
 import { outlineSource, pruneOutline, sourceOutline } from './bookmarks';
 import { cropStrips } from './crop';
 import { layoutStamp, stampInner, stampMatrix, stampTexts, stampWords, STAMP_TINT } from './stamps';
@@ -178,7 +180,8 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     if (plan.fallback) {
       redacted.add(item.id);
       const after = input.ocr?.[ocrKey(item)] ? 'Its recognized text is kept.' : 'Its text is no longer selectable.';
-      warnings.add(`Page ${pages.indexOf(item) + 1} was flattened to an image because ${plan.fallback}. ${after}`);
+      const comments = hasComments(libDocs.get(item.src)!, item.index) ? ' Its earlier comments became part of the image.' : '';
+      warnings.add(`Page ${pages.indexOf(item) + 1} was flattened to an image because ${plan.fallback}. ${after}${comments}`);
     }
   }
 
@@ -221,6 +224,8 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
   const cursor = new Map<string, number>();
   const res = new Resources(out, warnings);
   const outPages: { item: PageItem; page: PDFPage; m: Matrix; raster?: Set<string> }[] = [];
+  const adopted = new Map<string, Adopted>();
+  const annotLists = new Set<PDFArray>();
   for (const item of pages) {
     if (redacted.has(item.id)) {
       opts.onProgress?.(`Redacting page ${outPages.length + 1}…`);
@@ -234,11 +239,17 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
       cursor.set(item.src, k + 1);
       const page = out.addPage(copies.get(item.src)![k]);
       page.setRotation(degrees((item.baseRotate + item.rotation) % 360));
+      adopted.set(item.id, adoptAnnotations(out, libDocs.get(item.src)!, item.index, page, annotLists));
       if (item.crop) setCrop(page, item.m, item.crop);
       outPages.push({ item, page, m: item.m });
     }
   }
   relinkDestinations(out, libDocs, outPages);
+
+  /* 3b. Comments the files already had, as changed in Folio. */
+  let lost = 0;
+  for (const { item, page, raster } of outPages) if (!raster) lost += applyCommentEdits(out, page, adopted.get(item.id)!, byPage.get(item.id) ?? []);
+  if (lost) warnings.add(`Changes to ${lost} comment${lost === 1 ? '' : 's'} could not be saved.`);
 
   /* 4. Draw objects and add annotations. */
   const fields: FieldEntry[] = [];
@@ -271,10 +282,18 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     }
     const content: Obj[] = [];
     const annots: Obj[] = [];
+    /** Edits of the page someone commented on, which get a note next to them. */
+    const noted: Obj[] = [];
     for (const o of objs) {
       // Anything of ours that sits mostly under a redaction mark is left out too.
       if (hiddenByMarks(o, marks)) continue;
-      if (o.type === 'link') continue;
+      if (o.type === 'link' || o.type === 'existing') continue;
+      const isShape = o.type === 'rect' || o.type === 'ellipse' || o.type === 'line' || o.type === 'arrow' || o.type === 'ink';
+      const commented = isComment(o) && !opts.flattenComments;
+      if (commented && hasThread(o) && !isShape && !ANNOTATIONS.has(o.type)) {
+        if (o.type === 'redact') warnings.add('Comments on redaction marks are not saved, so they can’t give away what was redacted.');
+        else noted.push(o);
+      }
       if (o.type === 'field') {
         const who = o.signer && env ? signerById(env, o.signer) : undefined;
         fields.push({ o, page, m, signer: who && { name: who.name || who.email, color: who.color } });
@@ -287,8 +306,7 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
         stamped.add(o.stamp.field);
         continue;
       }
-      const isComment = o.type === 'highlight' || o.type === 'underline' || o.type === 'strike' || o.type === 'note' || o.type === 'stamp';
-      if (isComment && !opts.flattenComments) annots.push(o);
+      if (commented && (isShape || ANNOTATIONS.has(o.type))) annots.push(o);
       else if (o.type === 'note') continue;
       else if (o.type === 'whiteout' && o.erase && native.has(o.id)) continue;
       else if (o.type === 'image' && o.orig && (native.has(o.id) || sameRect(o, o.orig))) continue;
@@ -296,7 +314,7 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     }
     content.sort((a, b) => layer(a) - layer(b));
     if (content.length) await drawContent(out, page, m, content, res, native);
-    for (const o of annots) await addAnnotation(out, page, m, o, res);
+    for (const o of [...annots, ...noted]) addThread(out, page, await addAnnotation(out, page, m, o, res), o);
   }
 
   /* 4b. Links: originals point at their pages' new copies; edited and new links are written. */
@@ -698,6 +716,7 @@ async function objectOps(page: PDFPage, o: Obj, res: Resources): Promise<PDFOper
     case 'note':
     case 'field':
     case 'link':
+    case 'existing':
       return [];
   }
 }
@@ -942,7 +961,11 @@ export function applyContentEdits(_doc: PDFDocument, page: PDFPage, m: Matrix, o
 /* Annotations                                                          */
 /* ------------------------------------------------------------------ */
 
-async function addAnnotation(doc: PDFDocument, page: PDFPage, m: Matrix, o: Obj, res: Resources) {
+/** Objects always saved as annotations; shapes are when they have a comment, and other edits get a note. */
+const ANNOTATIONS = new Set<Obj['type']>(['highlight', 'underline', 'strike', 'note', 'stamp']);
+
+/** Writes an object as an annotation (a note next to it, if it's an edit of the page itself). */
+async function addAnnotation(doc: PDFDocument, page: PDFPage, m: Matrix, o: Obj, res: Resources): Promise<PDFRef> {
   const ctx = doc.context;
   const inv = invertMatrix(m);
   const toPdf = (x: number, y: number) => applyMatrix(inv, x, y);
@@ -956,24 +979,70 @@ async function addAnnotation(doc: PDFDocument, page: PDFPage, m: Matrix, o: Obj,
     CreationDate: PDFString.fromDate(new Date(o.created)),
     ...(o.comment ? { Contents: PDFHexString.fromText(o.comment) } : {}),
   };
-  if (o.type === 'note') {
-    const a = toPdf(o.x, o.y);
-    const b = toPdf(o.x + NOTE_SIZE, o.y + NOTE_SIZE);
+  const add = (dict: PDFDict) => {
+    const ref = ctx.register(dict);
+    page.node.addAnnot(ref);
+    return ref;
+  };
+  const rectAround = (x: number, y: number, w: number, h: number) => {
+    const [a, b] = [toPdf(x, y), toPdf(x + w, y + h)];
+    return [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)];
+  };
+  if (o.type === 'rect' || o.type === 'ellipse' || o.type === 'line' || o.type === 'arrow' || o.type === 'ink') {
+    const b = objBounds(o);
+    const pad = o.width + (o.type === 'arrow' ? Math.max(8, o.width * 4) / 2 : 1);
+    const box = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+    // The appearance is drawn in page space, as the shape would be on the page itself.
+    const ap = ctx.formXObject([setGraphicsState(PDFName.of('GS0')), ...(await objectOps(page, o, res))], {
+      BBox: [box.x, box.y, box.x + box.w, box.y + box.h],
+      Matrix: inv,
+      Resources: { ExtGState: { GS0: { Type: 'ExtGState', ca: o.opacity, CA: o.opacity } } },
+    });
+    const at = (x: number, y: number) => {
+      const p = toPdf(x, y);
+      return [p.x, p.y];
+    };
+    const own =
+      'x1' in o
+        ? { Subtype: 'Line', L: [...at(o.x1, o.y1), ...at(o.x2, o.y2)], ...(o.type === 'arrow' ? { LE: ['None', 'ClosedArrow'], IC: rgb(o.stroke), Subj: 'Arrow' } : { Subj: 'Line' }) }
+        : 'strokes' in o
+          ? { Subtype: 'Ink', InkList: o.strokes.map((s) => s.flatMap((_, i) => (i % 2 ? [] : at(s[i], s[i + 1])))), Subj: 'Drawing' }
+          : { Subtype: o.type === 'rect' ? 'Square' : 'Circle', RD: [pad, pad, pad, pad], ...(o.fill ? { IC: rgb(o.fill) } : {}), Subj: o.type === 'rect' ? 'Rectangle' : 'Ellipse' };
+    return add(
+      ctx.obj({
+        ...common,
+        ...own,
+        Rect: rectAround(box.x, box.y, box.w, box.h),
+        C: o.stroke ? rgb(o.stroke) : [],
+        CA: o.opacity,
+        BS: { W: o.stroke ? o.width : 0, S: 'S' },
+        AP: { N: ctx.register(ap) },
+      }),
+    );
+  }
+  if (o.type !== 'highlight' && o.type !== 'underline' && o.type !== 'strike' && o.type !== 'stamp') {
+    const b = objBounds(o, measureText);
+    let { x, y } = b;
+    if (o.type !== 'note') {
+      // Beside the edit, but on the page.
+      const box = page.getCropBox();
+      const seen = pageRect(m, [box.x, box.y, box.x + box.width, box.y + box.height]);
+      x = Math.max(seen.x, Math.min(x + b.w + 2, seen.x + seen.w - NOTE_SIZE));
+      y = Math.max(seen.y, Math.min(y, seen.y + seen.h - NOTE_SIZE));
+    }
     const dict = ctx.obj({
       ...common,
       F: 28,
       Subtype: 'Text',
       Name: 'Comment',
-      Rect: [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)],
-      C: rgb(o.color),
+      Rect: rectAround(x, y, NOTE_SIZE, NOTE_SIZE),
+      C: rgb(o.type === 'note' ? o.color : '#fcc419'),
       Open: false,
       Subj: 'Note',
     });
-    page.node.addAnnot(ctx.register(dict));
-    return;
+    return add(dict);
   }
   if (o.type === 'stamp') {
-    const [a, b] = [toPdf(o.x, o.y), toPdf(o.x + o.w, o.y + o.h)];
     // Readers fit the turned appearance box to the rectangle, so only the turn matters here.
     const [ma, mb, mc, md] = mul(mul([1, 0, 0, -1, 0, 0], stampMatrix(o)), inv);
     const turned = Math.abs(mb) > 1e-6 || ma < 0;
@@ -981,7 +1050,7 @@ async function addAnnotation(doc: PDFDocument, page: PDFPage, m: Matrix, o: Obj,
       ...common,
       Subtype: 'Stamp',
       Name: o.name,
-      Rect: [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)],
+      Rect: rectAround(o.x, o.y, o.w, o.h),
       C: rgb(o.color),
       CA: o.opacity,
       Subj: 'Stamp',
@@ -989,10 +1058,8 @@ async function addAnnotation(doc: PDFDocument, page: PDFPage, m: Matrix, o: Obj,
       ...(o.comment || !stampWords(o) ? {} : { Contents: PDFHexString.fromText(stampWords(o)) }),
       AP: { N: await stampForm(doc, o, res, turned ? [ma, mb, mc, md, 0, 0] : undefined) },
     });
-    page.node.addAnnot(ctx.register(dict));
-    return;
+    return add(dict);
   }
-  if (o.type !== 'highlight' && o.type !== 'underline' && o.type !== 'strike') return;
 
   // QuadPoints follow the text orientation: upper-left, upper-right, lower-left, lower-right.
   const quadPoints: number[] = [];
@@ -1033,7 +1100,7 @@ async function addAnnotation(doc: PDFDocument, page: PDFPage, m: Matrix, o: Obj,
     Subj: subtype === 'StrikeOut' ? 'Strikethrough' : subtype,
     AP: { N: ctx.register(ap) },
   });
-  page.node.addAnnot(ctx.register(dict));
+  return add(dict);
 }
 
 /* ------------------------------------------------------------------ */

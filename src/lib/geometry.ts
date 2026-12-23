@@ -112,6 +112,7 @@ export function objBounds(o: Obj, textSize?: (o: TextObj) => { w: number; h: num
     case 'field':
     case 'link':
     case 'stamp':
+    case 'existing':
       return { x: o.x, y: o.y, w: o.w, h: o.h };
     case 'line':
     case 'arrow': {
@@ -148,6 +149,9 @@ export function objBounds(o: Obj, textSize?: (o: TextObj) => { w: number; h: num
 }
 
 export const NOTE_SIZE = 22;
+
+/** The id of the object holding the changes to a comment that was already in the file. */
+export const existingId = (page: string, orig: string) => `${page}:${orig}`;
 
 /** The visible part of a box given crop fractions. */
 export function cropRect(box: Rect, c: { l: number; t: number; r: number; b: number }): Rect {

@@ -341,7 +341,7 @@ function useShortcuts() {
               if (s.organize) return false;
               {
                 const page = s.pages[s.currentPage];
-                const ids = s.objects.filter((o) => o.page === page?.id && (o.type === 'link') === (s.tool === 'link') && !(o.type === 'link' && o.removed)).map((o) => o.id);
+                const ids = s.objects.filter((o) => o.page === page?.id && o.type !== 'existing' && (o.type === 'link') === (s.tool === 'link') && !(o.type === 'link' && o.removed)).map((o) => o.id);
                 if (!ids.length) return false;
                 set({ selection: ids, editing: null });
               }
