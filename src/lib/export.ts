@@ -219,7 +219,10 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
   const copies = new Map<string, PDFPage[]>();
   for (const [id, lib] of libDocs) {
     const indices = pages.filter((p) => p.src === id && !redacted.has(p.id)).map((p) => p.index);
-    if (indices.length) copies.set(id, await out.copyPages(lib, indices));
+    if (!indices.length) continue;
+    const copied = await out.copyPages(lib, indices);
+    for (const page of copied) ownContents(page);
+    copies.set(id, copied);
   }
   const cursor = new Map<string, number>();
   const res = new Resources(out, warnings);
@@ -1193,6 +1196,18 @@ async function rasterizeRedacted(out: PDFDocument, src: SourceDoc, item: PageIte
   const page = out.addPage([item.w, item.h]);
   page.drawImage(img, { x: 0, y: 0, width: item.w, height: item.h });
   return { page, native };
+}
+
+/**
+ * Gives a copied page its own list of content streams. pdf-lib copies each
+ * object once, so a page used twice (or pages naming the same list) would share
+ * it, and whatever is drawn on one would show on the others. The streams in it
+ * are never changed, so those stay shared, as do the page's resources: they only
+ * gain entries, under names not used yet.
+ */
+function ownContents(page: PDFPage) {
+  const contents = page.node.Contents();
+  if (contents instanceof PDFArray) page.node.set(PDFName.of('Contents'), contents.clone(page.doc.context));
 }
 
 /**
