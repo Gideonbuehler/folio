@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { PDFCheckBox, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFRadioGroup, PDFTextField } from '@cantoo/pdf-lib';
-import type { FieldObj } from '../src/types';
+import type { BoxObj, FieldObj, TextObj } from '../src/types';
 import { acroForm, encrypted, formWrapped, FORMS, nonLatin, NON_LATIN, picture, plain, QUADRANTS, rawPage, rotated, ROTATED, scanned, SECRET, slides, SLIDES, wordReport, WORD } from './fixtures';
 import { bytesContain, drawnPages, editParagraph, lineBox, liftImage, moved, near, open, pageImages, pageTexts, pdfOf, render, save, squash, toPage, whiteout, wordBox } from './helpers';
 
@@ -172,6 +172,40 @@ describe('moved images', () => {
     await expectPicture(res.bytes, 2, { tl: [397, 432], tr: [447, 432], bl: [397, 472], br: [447, 472] }, [[97, 432]]);
     // Other drawings of shared forms are untouched.
     expect((await drawnPages(res.bytes))[0]).toBe((await drawnPages(bytes))[0]);
+  });
+});
+
+describe('duplicated pages', () => {
+  /** One page whose /Contents is an array of streams, written into the page or as an object of its own. */
+  async function arrayContents(kind: 'direct' | 'indirect') {
+    const doc = await PDFDocument.load(await plain(1), { updateMetadata: false });
+    const { node } = doc.getPage(0);
+    const streams = doc.context.obj([node.get(PDFName.of('Contents'))!]);
+    node.set(PDFName.of('Contents'), kind === 'direct' ? streams : doc.context.register(streams));
+    return doc.save({ useObjectStreams: false });
+  }
+  const base = { created: 0, opacity: 1 };
+  const text = (page: string, words: string): TextObj => ({ ...base, id: words, page, type: 'text', x: 72, y: 300, text: words, font: 'sans', size: 14, bold: false, italic: false, color: '#000000' });
+  const box = (page: string, x: number): BoxObj => ({ ...base, id: `box${x}`, page, type: 'rect', x, y: 400, w: 80, h: 80, stroke: null, fill: '#ff0000', width: 0 });
+
+  it.each(['direct', 'indirect'] as const)('keeps what is added to one copy off the other (%s content array)', async (kind) => {
+    const o = await open(await arrayContents(kind));
+    o.pages.push({ ...o.pages[0], id: 'copy' });
+
+    const one = await pageTexts((await save(o, [text('copy', 'Only on the copy')])).bytes);
+    expect(one[0]).not.toContain('Only on the copy');
+    expect(one[1]).toContain('Only on the copy');
+
+    const res = await save(o, [text(o.pages[0].id, 'First page'), box(o.pages[0].id, 100), text('copy', 'Second page'), box('copy', 400)]);
+    const both = await pageTexts(res.bytes);
+    for (const t of both) expect(t).toContain('Plain page 1 with ordinary text.');
+    expect(both.map((t) => [t.includes('First page'), t.includes('Second page')])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    const [first, second] = [await render(res.bytes, 0), await render(res.bytes, 1)];
+    expect([first.at(140, 440), first.at(440, 440)]).toEqual([[255, 0, 0], WHITE]);
+    expect([second.at(140, 440), second.at(440, 440)]).toEqual([WHITE, [255, 0, 0]]);
   });
 });
 
