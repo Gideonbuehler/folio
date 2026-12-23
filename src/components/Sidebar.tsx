@@ -33,6 +33,7 @@ import { Thumb } from './Thumb';
 import { pageMenuItems } from './pageMenu';
 import { BookmarksPanel } from './BookmarksPanel';
 import { CommentsPanel } from './CommentsPanel';
+import { useThreads } from '../lib/comments';
 
 const { get, set } = actions;
 
@@ -45,7 +46,8 @@ const TABS: { id: SidebarTab; label: string; icon: ReactNode }[] = [
 
 export function Sidebar() {
   const tab = useStore((s) => s.sidebar);
-  const count = useStore((s) => s.objects.filter((o) => o.type !== 'link').length);
+  // Comments only: form fields, signatures and other edits of the page aren't.
+  const count = useThreads().length;
   return (
     <div className="sidebar">
       <nav className="rail" aria-label="Panels">

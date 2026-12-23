@@ -201,12 +201,6 @@
 }
 .reply-to .link-btn {
   margin-left: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
 }
 .thread-foot {
   display: flex;
@@ -266,4 +260,43 @@
 .comment-spot.still,
 .overlay .note-icon.still {
   pointer-events: none;
+}
+
+/* Filters of the Comments panel */
+.sort-btn {
+  height: 28px;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.comment-filters {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+.comment-filters .select {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 0 0 5px;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+}
+.comment-filters .select.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.filter-note {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 14px 8px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
 }

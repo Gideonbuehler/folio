@@ -9,7 +9,7 @@ import type { ExistingObj, Obj, PageItem } from '../src/types';
 import { actions, deleteObjects, duplicatePages, undo, useStore } from '../src/store';
 import { addReply, editReply, fileComments, removeReply, removeThread, setCommentText, setStatus, threadsOf, useFileComments } from '../src/lib/comments';
 import { buildLive } from '../src/lib/live';
-import { buildThreads, isComment, type Thread } from '../src/lib/threads';
+import { buildThreads, filterChoices, filterThreads, isComment, sortThreads, type Thread, type ThreadFilter } from '../src/lib/threads';
 import { acroForm, opaqueForm, plain, REVIEW, reviewed } from './fixtures';
 import { bytesContain, near, open, redaction, render, save, type Opened } from './helpers';
 
@@ -297,6 +297,58 @@ describe('changing and deleting', () => {
     expect(isComment(edit)).toBe(false);
     deleteObjects([edit.id]);
     expect(threads().some((t) => t.text === REVIEW.sticky)).toBe(false);
+  });
+});
+
+describe('the panel', () => {
+  it('counts comments only, not form fields, signatures or other edits', async () => {
+    const o = await start(await acroForm());
+    const p = o.pages[0].id;
+    const box = { x: 100, y: 200, w: 120, h: 60 };
+    const objects: Obj[] = [
+      { ...base(p, 'field'), type: 'field', kind: 'text', ...box, name: 'extra', fontSize: 0 },
+      { ...base(p, 'signature'), type: 'image', ...box, src: '', signature: true },
+      { ...base(p, 'text'), type: 'text', x: 10, y: 10, text: 'Typed', font: 'sans', size: 12, bold: false, italic: false, color: '#000000' },
+      { ...base(p, 'white'), type: 'whiteout', ...box, color: '#ffffff' },
+      { ...base(p, 'link'), type: 'link', ...box, target: { url: 'https://example.com' } },
+      { ...base(p, 'shape'), type: 'rect', ...box, stroke: '#000000', fill: null, width: 1 },
+    ];
+    useStore.setState({ objects });
+    expect(threads()).toHaveLength(0);
+    const said: Obj[] = objects.map((x) => (x.type === 'rect' || x.type === 'field' ? { ...x, comment: 'About this' } : x));
+    const marks: Obj[] = [
+      { ...base(p, 'mark'), type: 'highlight', rects: [box], color: '#ffd43b' },
+      { ...base(p, 'stamp'), type: 'stamp', ...box, name: 'Approved', label: 'APPROVED', color: '#2f9e44' },
+    ];
+    useStore.setState({ objects: [...said, ...marks] });
+    expect(threads().map((t) => t.kind).sort()).toEqual(['field', 'highlight', 'rect', 'stamp']);
+  });
+
+  it('filters by type, author and status', async () => {
+    await start(await reviewed());
+    setStatus(thread(REVIEW.sticky), 'Accepted');
+    const all = threads();
+    const texts = (f: Partial<ThreadFilter>) => filterThreads(all, { kind: null, author: null, status: null, ...f }).map((t) => t.text);
+    expect(texts({})).toHaveLength(8);
+    expect(texts({ kind: 'note' })).toEqual([REVIEW.sticky, REVIEW.last]);
+    // Ben answered Ana's question, so it's one of Ben's too.
+    expect(texts({ author: 'Ben Cole' })).toEqual([REVIEW.sticky, REVIEW.direct, REVIEW.question, REVIEW.typed]);
+    expect(texts({ status: 'Completed' })).toEqual([REVIEW.question]);
+    expect(texts({ status: 'None' })).toHaveLength(6);
+    expect(texts({ author: 'Ben Cole', status: 'Accepted' })).toEqual([REVIEW.sticky]);
+    expect(filterChoices(all)).toEqual({
+      kinds: [['note', 2], ['underline', 1], ['highlight', 1], ['replacement', 1], ['stamp', 1], ['rect', 1], ['text', 1]],
+      authors: ['Ana Ruiz', 'Ben Cole'],
+      statuses: [['None', 6], ['Accepted', 1], ['Completed', 1]],
+    });
+  });
+
+  it('sorts by page or by date', async () => {
+    await start(await reviewed());
+    expect(sortThreads(threads(), 'page').map((t) => t.index)).toEqual([0, 0, 0, 0, 0, 0, 0, 2]);
+    const dates = sortThreads(threads(), 'date').map((t) => t.created);
+    expect(dates).toEqual([...dates].sort((a, b) => b - a));
+    expect(sortThreads(threads(), 'date')[0].text).toBe(REVIEW.direct);
   });
 });
 

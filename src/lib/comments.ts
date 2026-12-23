@@ -8,7 +8,16 @@ import { create } from 'zustand';
 import { AnnotationType } from 'pdfjs-dist';
 import type { ExistingObj, Obj, PageItem, ReviewState, SourceDoc } from '../types';
 import { commit, deleteObjects, updateObjects, useStore } from '../store';
-import { buildThreads, isCommentAnnotation, readComments, type FileComment, type RawAnnotation, type Thread } from './threads';
+import {
+  buildThreads,
+  isCommentAnnotation,
+  readComments,
+  type FileComment,
+  type RawAnnotation,
+  type Thread,
+  type ThreadFilter,
+  type ThreadSort,
+} from './threads';
 import { uid } from './util';
 
 /** Comments found in each open source document. */
@@ -88,10 +97,21 @@ export function useThreads() {
   return useMemo(() => threadsOf(pages, objects, byDoc, user), [pages, objects, byDoc, user]);
 }
 
-/** The comment picked in the panel, outlined on its page until something else is. */
-export const useCommentView = create<{ focus: string | null }>()(() => ({ focus: null }));
+export const NO_FILTER: ThreadFilter = { kind: null, author: null, status: null };
+
+/** How the panel shows the comments. */
+export const useCommentView = create<{
+  /** The comment picked in the panel, outlined on its page until something else is. */
+  focus: string | null;
+  /** Page edits (text, shapes, images...) instead of comments. */
+  edits: boolean;
+  filter: ThreadFilter;
+  sort: ThreadSort;
+}>()(() => ({ focus: null, edits: false, filter: NO_FILTER, sort: 'page' }));
 
 useStore.subscribe((s, prev) => {
+  // Another document has other people and kinds in it.
+  if (s.activeTab !== prev.activeTab) useCommentView.setState({ edits: false, filter: NO_FILTER });
   if (!useCommentView.getState().focus) return;
   if (s.selection !== prev.selection || s.openNote !== prev.openNote || s.tool !== prev.tool || s.activeTab !== prev.activeTab) useCommentView.setState({ focus: null });
 });

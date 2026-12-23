@@ -246,6 +246,10 @@ them together (here `eng+deu`). Language codes are listed in
     that looks the same; other edits get a note beside them. Comments on
     redaction marks aren't saved.
   - Redacting a comment's spot takes its answers, statuses and pop-ups along.
+  - The panel filters by type, author (who commented or answered) and status,
+    and sorts by page or date. Its badge counts comments only; form fields,
+    signatures and other edits are under Type > Page edits, where they can get
+    a comment. Filters start over for each document.
   - Edits of a file's comments are `ExistingObj`s: they hold only what changed
     and draw nothing.
 - Draw: pen, rectangle, ellipse, line, arrow, text boxes, images, whiteout.

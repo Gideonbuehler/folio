@@ -381,3 +381,47 @@ export function buildThreads(pages: PageItem[], objects: Obj[], byDoc: Record<st
     });
   return out.sort(byPlace);
 }
+
+/* ------------------------------------------------------------------ */
+/* Filtering and sorting                                                */
+/* ------------------------------------------------------------------ */
+
+/** What the panel shows; null means any. */
+export interface ThreadFilter {
+  kind: ThreadKind | null;
+  /** Someone who commented or answered. */
+  author: string | null;
+  /** "None" finds comments nobody has decided on. */
+  status: ReviewState | null;
+}
+
+export type ThreadSort = 'page' | 'date';
+
+const statusOf = (t: Thread): ReviewState => t.status?.state ?? 'None';
+const peopleIn = (t: Thread) => [t.author, ...t.replies.map((r) => r.author)];
+
+export function filterThreads(threads: Thread[], f: ThreadFilter) {
+  return threads.filter((t) => (!f.kind || t.kind === f.kind) && (f.author === null || peopleIn(t).includes(f.author)) && (!f.status || statusOf(t) === f.status));
+}
+
+/** In reading order, or newest first. */
+export function sortThreads(threads: Thread[], by: ThreadSort) {
+  return [...threads].sort(by === 'page' ? byPlace : (a, b) => b.created - a.created || byPlace(a, b));
+}
+
+/** The kinds, people and statuses there are to filter by, most common kinds first. */
+export function filterChoices(threads: Thread[]) {
+  const kinds = new Map<ThreadKind, number>();
+  const statuses = new Map<ReviewState, number>();
+  const authors = new Set<string>();
+  for (const t of threads) {
+    kinds.set(t.kind, (kinds.get(t.kind) ?? 0) + 1);
+    statuses.set(statusOf(t), (statuses.get(statusOf(t)) ?? 0) + 1);
+    for (const a of peopleIn(t)) if (a) authors.add(a);
+  }
+  return {
+    kinds: [...kinds].sort((a, b) => b[1] - a[1]),
+    authors: [...authors].sort((a, b) => a.localeCompare(b)),
+    statuses: STATES.flatMap((s) => (statuses.has(s) ? [[s, statuses.get(s)!] as [ReviewState, number]] : [])),
+  };
+}
