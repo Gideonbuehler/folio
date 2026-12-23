@@ -36,6 +36,8 @@ The installer:
 - installs per user, so no admin rights are needed
 - adds Folio to the Start menu
 - registers it for `.pdf` files ("Open with Folio", or set it as the default)
+- adds the entries in Explorer's right-click menu, for the current user only
+  (`src-tauri/windows/explorer.nsh`, see [Explorer entries](#explorer-entries))
 
 The app adds native Open/Save dialogs and true save-in-place: Ctrl+S writes
 through a temporary file, so a failed save never damages the original. Opening
@@ -44,6 +46,38 @@ with unsaved changes asks first, web links in documents open in your default
 browser, and the window reopens at the size and place you left it.
 
 Building needs Rust (stable, MSVC) and the Visual Studio C++ build tools.
+
+### Explorer entries
+
+| Entry | On | Starts |
+| --- | --- | --- |
+| Convert to PDF with Folio | images, Word, Excel and PowerPoint files | `folio.exe --convert "<file>"` |
+| Combine in Folio | PDFs | `folio.exe --combine "<file>"` |
+| Reduce size with Folio | PDFs | `folio.exe --reduce "<file>"` |
+
+They live under
+`HKCU\Software\Classes\SystemFileAssociations\.<ext>\shell\Folio.*`, which adds
+to a file type whichever program opens it. The installer writes them through
+Tauri's NSIS hooks (`bundle.windows.nsis.installerHooks`), also on every
+update, and the uninstaller deletes them, along with the keys around them that
+are left empty. Windows 11 shows such entries under **Show more options**; its
+short menu only takes entries from signed, packaged apps.
+
+Explorer starts `folio.exe` once for every selected file (up to 100). Each
+start hands its file to the window that is already open
+(tauri-plugin-single-instance): `launch_of` in `src-tauri/src/lib.rs` reads the
+command line, `Launches` keeps what arrived until the page collects it
+(`take_launches`, after a `launch` event), and `launched` in
+`src/lib/batch/job.ts` waits 600 ms for the rest of the files before it opens
+Batch actions with the files and the step filled in. Nothing runs until you
+click Run. When Folio isn't open yet, a named mutex (`turn`) lets the starts
+through one at a time, since two at the same moment could both become the
+window.
+
+To try it without installing, start the exe with the same arguments. To check
+the installer script, read `src-tauri/target/release/nsis/x64/installer.nsi`
+after a build. `test/explorer.test.ts` compares the script with the file types
+Folio converts and the options `lib.rs` reads.
 
 ## Releases
 
@@ -123,7 +157,12 @@ npm test
 
 runs the regression suite (Vitest, in Node) against the code that rewrites
 PDFs: Edit mode (`content.ts`), redaction (`redact.ts`), saving (`export.ts`)
-and merging signed copies of signature requests (`requests.ts`). `npm run
+and merging signed copies of signature requests (`requests.ts`). It also covers
+batch runs (`batch.test.ts`: good, encrypted and damaged files in one run,
+cancelling, results that never replace a file), watermarks, page numbers and
+Bates numbers (`pagemarks.test.ts`) and the Explorer entries
+(`explorer.test.ts`). `cargo test --lib` in `src-tauri` checks the command line
+and the write that never replaces a file. `npm run
 test:watch` reruns it on every change; `npm run typecheck` checks the app and
 the tests. GitHub Actions runs both on every push and pull request
 (`.github/workflows/test.yml`).
@@ -409,6 +448,34 @@ them together (here `eng+deu`). Language codes are listed in
   afterwards; after 120 seconds the Office instance Folio started (never one
   the user has open) or the LibreOffice process tree is ended.
 
+- Batch actions (Tools menu, start page): files or a folder, with or without
+  its subfolders, go through a list of steps (`src/lib/batch/run.ts`). It is the
+  single-document code without the editor: `loadSource`, `assemble`,
+  `recognizeScans`, the page objects of `src/lib/pagemarks.ts`, `buildPdf` and
+  `convertPdf`. Files are read one at a time, and each is written once, after
+  its last step. Converting always comes first and the password last; the rest
+  runs in the order shown. An export writes the Office file as the document is
+  at that point; the PDF is saved too if steps follow, or if asked. Combine
+  joins the files that got that far, and the steps after it work on the result.
+  A file that fails is listed with the reason and doesn't stop the rest: PDFs
+  that need a password are left alone, and a PDF whose end is missing is
+  processed as far as it can be read, with a note. Cancelling keeps the files
+  that are done.
+- Batch results go to the chosen folder, keeping the subfolders. The desktop app
+  creates every file with `write_new_file` (`File::create_new`), which fails if
+  the name exists, so not even a file that appears in the meantime is replaced;
+  the next free name is used (`Report (2).pdf`, or `Report (reduced).pdf` when
+  reducing the size is the only step). Browsers write to a folder where they can and otherwise
+  download one ZIP. A file that wouldn't get smaller is copied unchanged.
+- Saved steps are kept in localStorage (`folio.batchSets`). A password step is
+  stored without its password, and the dialog forgets the password when it
+  closes.
+- Bates numbering (Tools menu for the open document, or a batch step): prefix,
+  digits, start number, position and margin. In a batch the count goes on from
+  file to file in the order of the list; a file that fails uses up no numbers.
+  The next number is remembered (`folio.bates`) and offered next time, also when
+  saved steps with the same prefix are loaded.
+
 ## Known limits
 
 - Fonts without a bundled match (Segoe UI, Georgia, Garamond, ...) are set in
@@ -438,6 +505,9 @@ them together (here `eng+deu`). Language codes are listed in
   aren't read. The LibreOffice path is untested on Windows so far (it wasn't
   installed on the machine Create PDF was built on).
 
+- Batch actions can't open PDFs that need a password; save a copy without one
+  first. Protection that only restricts printing or copying doesn't stop a run,
+  but the result doesn't carry it (the file's line says so).
 - Export to Word rebuilds text that flows, so it isn't a pixel copy. Charts,
   diagrams and logos become pictures (their labels aren't editable), page-wide
   backgrounds and empty form boxes are left out, merged table cells come back as
@@ -488,6 +558,17 @@ them together (here `eng+deu`). Language codes are listed in
   images, `src/lib/textpdf.ts` text and Markdown,
   `src/components/CreatePdf.tsx` the dialog, `src-tauri/src/convert.rs` Office,
   LibreOffice and WIC
+- `src/lib/batch/`: Batch actions. `steps.ts` the steps, their order and saved
+  sets, `files.ts` choosing files and writing results, `run.ts` the run,
+  `job.ts` the dialog's state and files sent by Explorer;
+  `src/components/Batch.tsx` the dialog
+- `src/lib/pagemarks.ts`: watermark, page number and Bates number objects;
+  `src/components/PageMarks.tsx` their settings, shared by the single dialogs
+  and the batch steps
+- `src/lib/assemble.ts`: makes one document of the files read: their pages in
+  order, properties and signature request (opening, combining, batch runs)
+- `src-tauri/windows/explorer.nsh`: the installer hooks for Explorer's
+  right-click entries
 - `scripts/make-samples.mjs`: generates the test PDFs in `public/samples/`,
   including a scanned document, a page wrapped in form XObjects and a 500-page
   document. Open one with `?file=/samples/sample.pdf`.

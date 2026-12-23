@@ -18,6 +18,11 @@ runs on your computer: documents are never uploaded.
 To open PDFs in Folio by double-clicking them, right-click a PDF, choose
 **Open with > Choose another app**, select Folio and click **Always**.
 
+Right-clicking files in Explorer also offers **Convert to PDF with Folio**
+(images and Office files), **Combine in Folio** (several PDFs) and **Reduce
+size with Folio**. On Windows 11 they are under **Show more options**
+(Shift+F10). Uninstalling Folio takes them away again.
+
 Folio keeps itself up to date. It checks for a new version when it starts and
 shows an **Update** button in the header when there is one (or use
 File > Check for updates). Updating never closes unsaved work: Folio saves your
@@ -73,6 +78,15 @@ To uninstall, use Settings > Apps > Installed apps.
 - **Links and bookmarks.** Add, move, change and remove links and bookmarks.
 - **Reduce file size.** Shrink oversized images and drop duplicate and unneeded
   data.
+- **Work on many files at once.** Tools > Batch actions (also on the start
+  page) takes files or a whole folder through the steps you choose, in order:
+  convert to PDF, recognize text, add a watermark, page numbers or Bates
+  numbers, reduce size, combine, export to Word, Excel or PowerPoint, set a
+  password. A file that fails is listed with the reason and the rest carry on.
+  Results go to a folder you choose and never replace a file. Save the steps
+  you use often under a name; passwords are never saved with them.
+- **Bates numbering.** Number every page with a prefix, a fixed number of
+  digits and a start number, counting on from file to file.
 - **Protect and finish.** Password protection (AES-256), watermarks, page
   numbers, headers and footers, document properties, export pages as PNG or
   JPEG, and print.
