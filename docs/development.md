@@ -115,6 +115,29 @@ A signed release build locally: set `TAURI_SIGNING_PRIVATE_KEY` (the key file's
 path or contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, then
 `npm run app:release`. `npm run app:build` stays unsigned and needs no key.
 
+## Tests
+
+```bash
+npm test
+```
+
+runs the regression suite (Vitest, in Node) against the code that rewrites
+PDFs: Edit mode (`content.ts`), redaction (`redact.ts`), saving (`export.ts`)
+and merging signed copies of signature requests (`requests.ts`). `npm run
+test:watch` reruns it on every change; `npm run typecheck` checks the app and
+the tests. GitHub Actions runs both on every push and pull request
+(`.github/workflows/test.yml`).
+
+The test PDFs are built in memory on each run by `test/fixtures.ts`, the way
+real exporters write them: Word-style tagged pages with TrueType and Type0
+fonts and cropped pictures, a PowerPoint slide, pages wrapped in form
+XObjects, rotated and cropped pages, encrypted files, AcroForms with
+bookmarks and links, Greek, Cyrillic and Chinese text, and a scanned page.
+Nothing generated is written to disk. The app's browser APIs (canvas,
+FontFace, fetch of `public/`) are provided by `test/setup.ts` with
+`@napi-rs/canvas`, which draws with Skia like Chrome, so redaction of images
+and the flatten fallback run in Node too.
+
 ## Folio Sign (signing server)
 
 `server/` is a small self-hosted signing service for Folio: Node 22.18 or
@@ -374,6 +397,8 @@ them together (here `eng+deu`). Language codes are listed in
 - `src/components/Overlay.tsx`: all on-page interaction (tools, Edit mode, selection)
 - `src/lib/ocr.ts`, `src/lib/ocrModel.ts`, `src/lib/ocrPdf.ts`: text recognition,
   how recognized words join the page text, and the invisible text layer on save
+- `test/`: the regression suite; `fixtures.ts` builds its PDFs, `helpers.ts`
+  opens, edits and saves them through the app's own code and reads them back
 - `scripts/make-samples.mjs`: generates the test PDFs in `public/samples/`,
   including a scanned document, a page wrapped in form XObjects and a 500-page
   document. Open one with `?file=/samples/sample.pdf`.
