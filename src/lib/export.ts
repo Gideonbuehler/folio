@@ -8,7 +8,6 @@ import {
   PDFArray,
   PDFRef,
   PDFNumber,
-  PDFNull,
   PDFHexString,
   PDFString,
   PDFStream,
@@ -45,7 +44,7 @@ import {
   drawObject,
 } from '@cantoo/pdf-lib';
 import { AnnotationMode } from 'pdfjs-dist';
-import type { DocMeta, FillObj, ImageObj, Matrix, Obj, PageItem, Rect, SourceDoc, TextObj } from '../types';
+import type { Bookmark, CropBox, DocMeta, FillObj, ImageObj, Matrix, Obj, PageItem, Rect, SourceDoc, TextObj } from '../types';
 import { applyMatrix, arrowHead, invertMatrix, markupQuads, NOTE_SIZE } from './geometry';
 import { firstBaseline, layoutText, LINE_HEIGHT, measureText, TEXT_PAD } from './fonts';
 import { covers, faceBytes, fontChain, ignorable, loadFontsFor, splitRuns, uncovered, type Face } from './fontdb';
@@ -59,6 +58,9 @@ import { addOcrText } from './ocrPdf';
 import { reduceDocument, type ReduceOptions, type ReduceStats } from './reduce';
 import { addFormFields, encodable, type FieldEntry } from './formfields';
 import { clearSignatures } from './certsign';
+import { applyLinks, pageDest, tagLinks } from './linkpdf';
+import { outlineSource, pruneOutline, sourceOutline } from './bookmarks';
+import { cropStrips } from './crop';
 import { signedAt, signerById, signingDate, STAMP_PREFIX, writeEnvelope, type Envelope, type EnvelopeField } from './envelope';
 
 export interface ExportInput {
@@ -70,6 +72,8 @@ export interface ExportInput {
   ocr?: Record<string, OcrPage>;
   /** Signature request, written into the file with the names its fields got. */
   envelope?: Envelope | null;
+  /** Bookmarks as edited in Folio; without them the first source's own are written. */
+  outline?: Bookmark[] | null;
 }
 
 export interface ExportOptions {
@@ -111,7 +115,10 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     if (list) list.push(o);
     else byPage.set(o.page, [o]);
   }
-  const marked = pages.filter((p) => byPage.get(p.id)?.some((o) => o.type === 'redact'));
+  // Crops with "remove" delete what's outside the box through the redaction engine.
+  const cropOnly = new Set<string>();
+  const marksFor = (item: PageItem) => [...marksOn(byPage.get(item.id) ?? []), ...(item.crop?.remove && !cropOnly.has(item.id) ? cropStrips(item) : [])];
+  const marked = pages.filter((p) => byPage.get(p.id)?.some((o) => o.type === 'redact') || p.crop?.remove);
   const texts = pages.flatMap((p) => byPage.get(p.id) ?? []).filter((o): o is TextObj => o.type === 'text');
   if (texts.length) {
     // Text is measured and embedded with the same fonts the editor showed.
@@ -137,6 +144,15 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     libDocs.set(id, await loadLib(bytes, doc.password));
   }
 
+  /* 1b. Links: tag them, and resolve links to pages of the same file, before copying. */
+  for (const [id, lib] of libDocs) {
+    try {
+      await tagLinks(lib, input.docs[id], new Set(pages.filter((p) => p.src === id).map((p) => p.index)));
+    } catch (e) {
+      console.warn('Links could not be prepared', e);
+    }
+  }
+
   /* 2. Plan redactions. Only what's under a mark is removed; pages with content
         that can't be removed precisely are flattened to an image instead. */
   const plans = new Map<string, RedactionPlan>();
@@ -146,12 +162,18 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     let plan: RedactionPlan;
     try {
       const pdfPage = await input.docs[item.src].pdf.getPage(item.index + 1);
-      plan = await planRedaction(libDocs.get(item.src)!, item, pdfPage, marksOn(byPage.get(item.id)!));
+      plan = await planRedaction(libDocs.get(item.src)!, item, pdfPage, marksFor(item));
     } catch (e) {
       console.warn('Redaction planning failed; flattening the page', e);
       plan = { fallback: 'its content could not be analysed', images: [] };
     }
     plans.set(item.id, plan);
+    if (plan.fallback && !marksOn(byPage.get(item.id) ?? []).length) {
+      // Only the crop asked for removal: the page isn't flattened for that; the box still hides the rest.
+      cropOnly.add(item.id);
+      warnings.add(`On page ${pages.indexOf(item) + 1}, content outside the crop box was hidden but not deleted, because ${plan.fallback.replace(/redaction mark/g, 'crop edge')}.`);
+      continue;
+    }
     if (plan.fallback) {
       redacted.add(item.id);
       const after = input.ocr?.[ocrKey(item)] ? 'Its recognized text is kept.' : 'Its text is no longer selectable.';
@@ -203,12 +225,15 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
       opts.onProgress?.(`Redacting page ${outPages.length + 1}…`);
       const { page, native } = await rasterizeRedacted(out, input.docs[item.src], item, byPage.get(item.id) ?? [], res);
       page.setRotation(degrees(item.rotation));
-      outPages.push({ item, page, m: [1, 0, 0, -1, 0, item.h], raster: native });
+      const m: Matrix = [1, 0, 0, -1, 0, item.h];
+      if (item.crop) setCrop(page, m, item.crop);
+      outPages.push({ item, page, m, raster: native });
     } else {
       const k = cursor.get(item.src) ?? 0;
       cursor.set(item.src, k + 1);
       const page = out.addPage(copies.get(item.src)![k]);
       page.setRotation(degrees((item.baseRotate + item.rotation) % 360));
+      if (item.crop) setCrop(page, item.m, item.crop);
       outPages.push({ item, page, m: item.m });
     }
   }
@@ -224,9 +249,9 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     // remove it like any other text (it also skips what they cover itself).
     const ocr = input.ocr?.[ocrKey(item)];
     if (ocr) addOcrText(out, page, m, ocr, objs);
-    if (!objs.length) continue;
+    const marks = marksFor(item);
+    if (!objs.length && !marks.length) continue;
     opts.onProgress?.(`Writing page ${i + 1} of ${outPages.length}…`);
-    const marks = marksOn(objs);
     // Redaction first: it works on the page exactly as the plan saw it.
     if (marks.length && !raster) {
       opts.onProgress?.(`Redacting page ${i + 1}…`);
@@ -248,6 +273,7 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     for (const o of objs) {
       // Anything of ours that sits mostly under a redaction mark is left out too.
       if (hiddenByMarks(o, marks)) continue;
+      if (o.type === 'link') continue;
       if (o.type === 'field') {
         const who = o.signer && env ? signerById(env, o.signer) : undefined;
         fields.push({ o, page, m, signer: who && { name: who.name || who.email, color: who.color } });
@@ -270,6 +296,15 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
     content.sort((a, b) => layer(a) - layer(b));
     if (content.length) await drawContent(out, page, m, content, res, native);
     for (const o of annots) addAnnotation(out, page, m, o);
+  }
+
+  /* 4b. Links: originals point at their pages' new copies; edited and new links are written. */
+  try {
+    const dropped = applyLinks(out, outPages, byPage);
+    if (dropped) warnings.add(`${dropped} link${dropped === 1 ? '' : 's'} pointed to pages that aren't in this file and ${dropped === 1 ? 'was' : 'were'} removed.`);
+  } catch (e) {
+    console.warn('Links could not be written', e);
+    warnings.add('Some links could not be saved.');
   }
 
   /* 5. Forms, bookmarks, metadata. */
@@ -303,12 +338,11 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
   } catch (e) {
     console.warn('Could not clear signatures', e);
   }
-  if (!opts.pageIds) {
-    try {
-      await writeOutline(out, input, pages, outPages.map((p) => p.page));
-    } catch (e) {
-      console.warn('Bookmarks were not copied', e);
-    }
+  try {
+    // A file with some of the pages keeps the bookmarks that point at them.
+    await writeOutline(out, input, outPages);
+  } catch (e) {
+    console.warn('Bookmarks were not copied', e);
   }
   out.setTitle(input.meta.title || '');
   out.setAuthor(input.meta.author || '');
@@ -422,6 +456,19 @@ export async function loadLib(bytes: Uint8Array, password?: string) {
     }
     throw e;
   }
+}
+
+/** Writes a page's crop box; with `remove`, the media box shrinks to it too. */
+function setCrop(page: PDFPage, m: Matrix, c: CropBox) {
+  const inv = invertMatrix(m);
+  const a = applyMatrix(inv, c.x, c.y);
+  const b = applyMatrix(inv, c.x + c.w, c.y + c.h);
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  const w = Math.abs(b.x - a.x);
+  const h = Math.abs(b.y - a.y);
+  page.setCropBox(x, y, w, h);
+  if (c.remove) page.setMediaBox(x, y, w, h);
 }
 
 /** Paint order, matching the editor: whiteouts, shapes, text, redactions. */
@@ -643,6 +690,7 @@ async function objectOps(page: PDFPage, o: Obj, res: Resources): Promise<PDFOper
     }
     case 'note':
     case 'field':
+    case 'link':
       return [];
   }
 }
@@ -1102,56 +1150,29 @@ function rebuildAcroForm(out: PDFDocument, pages: PDFPage[], sources: Map<string
 /* Bookmarks                                                            */
 /* ------------------------------------------------------------------ */
 
-interface OutlineNode {
-  title: string;
-  dest: string | unknown[] | null;
-  url: string | null;
-  items: OutlineNode[];
-  bold?: boolean;
-  italic?: boolean;
-}
-
-async function writeOutline(out: PDFDocument, input: ExportInput, pages: PageItem[], outPages: PDFPage[]) {
-  const primary = input.docs[pages[0]?.src];
-  if (!primary) return;
-  const outline = (await primary.pdf.getOutline()) as OutlineNode[] | null;
-  if (!outline?.length) return;
-  const target = new Map<number, PDFRef>();
-  pages.forEach((p, i) => {
-    if (p.src === primary.id && !target.has(p.index)) target.set(p.index, outPages[i].ref);
-  });
+async function writeOutline(out: PDFDocument, input: ExportInput, outPages: { item: PageItem; page: PDFPage; m: Matrix }[]) {
+  const tree = input.outline ?? (await sourceOutline(outlineSource(input.pages, input.docs), input.pages));
+  const kept = pruneOutline(tree, new Set(outPages.map((p) => p.item.id)));
+  if (!kept.length) return;
+  const byItem = new Map(outPages.map((p) => [p.item.id, p]));
   const ctx = out.context;
 
-  const resolve = async (dest: OutlineNode['dest']) => {
-    try {
-      const explicit = typeof dest === 'string' ? await primary.pdf.getDestination(dest) : dest;
-      if (!Array.isArray(explicit) || !explicit.length) return null;
-      const ref = explicit[0];
-      const idx = typeof ref === 'number' ? ref : await primary.pdf.getPageIndex(ref as { num: number; gen: number });
-      const pageRef = target.get(idx);
-      if (!pageRef) return null;
-      const kind = (explicit[1] as { name?: string })?.name ?? 'Fit';
-      const args = explicit.slice(2).map((v) => (typeof v === 'number' ? PDFNumber.of(v) : PDFNull));
-      return ctx.obj([pageRef, PDFName.of(kind), ...args]);
-    } catch {
-      return null;
-    }
-  };
-
-  const build = async (items: OutlineNode[], parent: PDFRef): Promise<{ first: PDFRef; last: PDFRef; count: number } | null> => {
+  const build = (items: Bookmark[], parent: PDFRef): { first: PDFRef; last: PDFRef; count: number } | null => {
     const refs = items.map(() => ctx.nextRef());
-    let count = 0;
     for (const [i, item] of items.entries()) {
       const dict = ctx.obj({ Title: PDFHexString.fromText(item.title || 'Untitled'), Parent: parent });
       if (i > 0) dict.set(PDFName.of('Prev'), refs[i - 1]);
       if (i < items.length - 1) dict.set(PDFName.of('Next'), refs[i + 1]);
-      const dest = await resolve(item.dest);
-      if (dest) dict.set(PDFName.of('Dest'), dest);
-      else if (item.url) dict.set(PDFName.of('A'), ctx.obj({ S: 'URI', URI: PDFString.of(item.url) }));
+      const t = item.target;
+      if (t && 'url' in t) dict.set(PDFName.of('A'), ctx.obj({ S: 'URI', URI: PDFString.of(t.url) }));
+      else if (t) {
+        const to = byItem.get(t.page);
+        if (to) dict.set(PDFName.of('Dest'), pageDest(out, to, t.y));
+      }
       const flags = (item.italic ? 1 : 0) | (item.bold ? 2 : 0);
       if (flags) dict.set(PDFName.of('F'), PDFNumber.of(flags));
-      if (item.items?.length) {
-        const kids = await build(item.items, refs[i]);
+      if (item.items.length) {
+        const kids = build(item.items, refs[i]);
         if (kids) {
           dict.set(PDFName.of('First'), kids.first);
           dict.set(PDFName.of('Last'), kids.last);
@@ -1159,13 +1180,12 @@ async function writeOutline(out: PDFDocument, input: ExportInput, pages: PageIte
         }
       }
       ctx.assign(refs[i], dict);
-      count++;
     }
-    return refs.length ? { first: refs[0], last: refs[refs.length - 1], count } : null;
+    return refs.length ? { first: refs[0], last: refs[refs.length - 1], count: refs.length } : null;
   };
 
   const rootRef = ctx.nextRef();
-  const top = await build(outline, rootRef);
+  const top = build(kept, rootRef);
   if (!top) return;
   ctx.assign(rootRef, ctx.obj({ Type: 'Outlines', First: top.first, Last: top.last, Count: top.count }));
   out.catalog.set(PDFName.of('Outlines'), rootRef);

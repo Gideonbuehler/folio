@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { PDFPageProxy } from 'pdfjs-dist';
-import { ArrowDownToLine, ArrowUpToLine, Copy, MessageSquarePlus, Trash2 } from 'lucide-react';
-import { FIELD_TOOLS, type FieldTool, type ImageObj, type InkObj, type Obj, type PageItem, type Point, type Rect, type TextObj, type Tool } from '../types';
+import { ArrowDownToLine, ArrowUpToLine, Copy, Link2, MessageSquarePlus, Trash2 } from 'lucide-react';
+import { FIELD_TOOLS, type FieldTool, type ImageObj, type InkObj, type LinkObj, type Obj, type PageItem, type Point, type Rect, type TextObj, type Tool } from '../types';
 import {
   actions,
   beginGesture,
@@ -17,10 +17,11 @@ import {
   useStore,
 } from '../store';
 import { clientToPage, moveObj, NOTE_SIZE, objBounds, pointInRect, rectFromPoints, rectsIntersect, resizeObj, unionRects } from '../lib/geometry';
-import { firstBaseline, LINE_HEIGHT, measureText, normalizeSymbols, offsetAt, TEXT_PAD, textWidth, useFontsVersion, wrapWidth } from '../lib/fonts';
-import { activeDocFont, loadFontsFor } from '../lib/fontdb';
-import { docFontFor, prepareDocFonts } from '../lib/docfonts';
-import { buildLines, buildParagraphs, findImages, getText, imagePixels, lineFont, type PageImage, type Paragraph } from '../lib/pdfjs';
+import { LINE_HEIGHT, measureText, offsetAt, TEXT_PAD, useFontsVersion } from '../lib/fonts';
+import { loadFontsFor } from '../lib/fontdb';
+import { prepareDocFonts } from '../lib/docfonts';
+import { buildLines, buildParagraphs, findImages, getText, imagePixels, type PageImage, type Paragraph } from '../lib/pdfjs';
+import { paragraphObject as makeParagraphObject, paragraphStyle } from '../lib/paragraph';
 import { matchingPatch, sampleColors } from '../lib/sample';
 import { uid } from '../lib/util';
 import { BaseShape, CoverShape, cssTransform, HighlightShape, inkPath, NoteView, svgTransform, textStyle, TextView, TopShape } from './objects';
@@ -31,13 +32,14 @@ import type { Shown } from './PageView';
 import { defaultFieldRect, isFieldTool } from './FormTools';
 import { newField } from '../lib/forms';
 import { placeSignatureBox } from '../lib/certflow';
+import { adoptLink, describeTarget, followLink, originalLinks, type OriginalLink } from '../lib/linkedit';
 
 const { get, set } = actions;
 
-const CAPTURE: Tool[] = ['editText', 'text', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'note', 'whiteout', 'redact', 'certSign', ...(Object.keys(FIELD_TOOLS) as FieldTool[])];
+const CAPTURE: Tool[] = ['editText', 'text', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'note', 'whiteout', 'redact', 'certSign', 'link', 'crop', ...(Object.keys(FIELD_TOOLS) as FieldTool[])];
 
 type Draft =
-  | { kind: 'box'; tool: 'rect' | 'ellipse' | 'whiteout' | 'redact' | 'certSign' | FieldTool; r: Rect }
+  | { kind: 'box'; tool: 'rect' | 'ellipse' | 'whiteout' | 'redact' | 'certSign' | 'link' | 'crop' | FieldTool; r: Rect }
   | { kind: 'line'; tool: 'line' | 'arrow'; x1: number; y1: number; x2: number; y2: number }
   | { kind: 'ink'; pts: number[] };
 
@@ -79,7 +81,9 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
   const [hover, setHover] = useState<Editable | null>(null);
   const [menu, setMenu] = useState<{ at: Point; id: string } | null>(null);
   const editMode = tool === 'editText';
+  const linkMode = tool === 'link';
   const editables = useEditables(page, pdfPage, editMode);
+  const origLinks = useOriginalLinks(page, pdfPage, linkMode);
   const capture = CAPTURE.includes(tool);
   // Text is laid out again once the fonts it needs have loaded.
   useFontsVersion();
@@ -273,37 +277,10 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
 
   /** Turns a paragraph of page text into an editable text box over the original. */
   const paragraphObject = (para: Paragraph): TextObj => {
-    const { metric, ...fs } = paragraphStyle(pdfPage, page.src, para);
     const size = Math.round(para.size * 10) / 10;
     const pad = Math.max(0.6, size * 0.08);
-    const cover = { x: para.x - pad, y: para.y - pad, w: para.w + pad * 2, h: para.h + pad * 2 };
-    const colors = sampleColors(canvasRef.current, page, zoom, cover);
-    const multi = para.lines.length > 1;
-    const lineHeight = multi ? Math.round(Math.min(2.2, Math.max(0.9, para.lineHeight)) * 1000) / 1000 : LINE_HEIGHT;
-    const style = { ...fs, size };
-    const lines = para.lines.map((l) => normalizeSymbols(l.text.trim()));
-    // Squeeze or stretch a substitute font so lines keep their original length.
-    // Metric-compatible fonts (and the document's own) have the original widths.
-    let hscale = 1;
-    if (!metric) {
-      const natural = lines.reduce((t, l) => t + textWidth(style, l), 0);
-      const actual = para.lines.reduce((t, l) => t + l.w, 0);
-      hscale = natural > 0 ? actual / natural : 1;
-      hscale = Math.abs(hscale - 1) < 0.03 ? 1 : Math.round(Math.min(1.25, Math.max(0.75, hscale)) * 1000) / 1000;
-    }
-    const scaled = { ...style, hscale: hscale === 1 ? undefined : hscale };
-    return {
-      ...base(),
-      type: 'text',
-      x: para.x - TEXT_PAD,
-      y: para.baseline - firstBaseline(style, lineHeight),
-      ...scaled,
-      color: colors.fg,
-      lineHeight,
-      // Multi-line paragraphs reflow inside their original column, breaking where the original did.
-      width: multi ? wrapWidth(scaled, lines, para.w + size * 0.6) : undefined,
-      cover: { ...cover, color: colors.bg },
-    };
+    const ring = { x: para.x - pad, y: para.y - pad, w: para.w + pad * 2, h: para.h + pad * 2 };
+    return makeParagraphObject(pdfPage, page.src, para, sampleColors(canvasRef.current, page, zoom, ring), base());
   };
 
   /** Lifts an image off the page into a movable object (the original is moved on save). */
@@ -402,6 +379,41 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
           setDraft(null);
           if (Math.hypot(cur.x2 - cur.x1, cur.y2 - cur.y1) < 3) cur = { ...cur, x2: cur.x1 + 120, y2: cur.y1 };
           commitObject({ ...base(), type: t, ...cur, stroke: s.stroke, width: s.width, opacity: s.opacity });
+        },
+      );
+      return;
+    }
+    if (t === 'crop') {
+      // The box stays on the page; a click (two, for a double-click) draws nothing.
+      const clampPt = (p: Point) => ({ x: Math.max(0, Math.min(page.w, p.x)), y: Math.max(0, Math.min(page.h, p.y)) });
+      const a = clampPt(start);
+      let r: Rect = { x: a.x, y: a.y, w: 0, h: 0 };
+      setDraft({ kind: 'box', tool: t, r });
+      drag(
+        (p) => {
+          r = rectFromPoints(a, clampPt(p));
+          setDraft({ kind: 'box', tool: t, r });
+        },
+        () => {
+          setDraft(null);
+          if (r.w * zoom < 8 || r.h * zoom < 8) return;
+          set({ dialog: { kind: 'crop', page: page.id, rect: r } });
+        },
+      );
+      return;
+    }
+    if (t === 'link') {
+      let r: Rect = { x: start.x, y: start.y, w: 0, h: 0 };
+      setDraft({ kind: 'box', tool: t, r });
+      drag(
+        (p) => {
+          r = rectFromPoints(start, p);
+          setDraft({ kind: 'box', tool: t, r });
+        },
+        () => {
+          setDraft(null);
+          if (r.w < 4 || r.h < 4) return;
+          set({ dialog: { kind: 'link', draft: { page: page.id, rect: r } } });
         },
       );
       return;
@@ -549,6 +561,28 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
     if (get().editing) set({ editing: null });
 
     switch (tool) {
+      case 'crop':
+        set({ selection: [], openNote: null });
+        startDraw('crop', pt);
+        return;
+      case 'link': {
+        if (obj?.type === 'link') {
+          startMove(obj, e, pt);
+          return;
+        }
+        const origId = target.closest('[data-orig]')?.getAttribute('data-orig');
+        const orig = origId ? origLinks.find((l) => l.id === origId) : undefined;
+        if (orig) {
+          // Picked up without a history step; moving or editing it is the change.
+          const o = adoptLink(page, orig);
+          transient((st) => ({ objects: [...st.objects, o] }));
+          startMove(o, e, pt);
+          return;
+        }
+        set({ selection: [], openNote: null });
+        startDraw('link', pt);
+        return;
+      }
       case 'editText': {
         if (obj) {
           startMove(obj, e, pt, true);
@@ -593,11 +627,17 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
+    if (tool === 'crop') {
+      e.stopPropagation();
+      set({ dialog: { kind: 'crop', page: page.id, rect: page.crop } });
+      return;
+    }
     const id = (e.target as Element).closest('[data-id]')?.getAttribute('data-id');
     const obj = id ? objects.find((o) => o.id === id) : undefined;
     if (!obj) return;
     e.stopPropagation();
     if (obj.type === 'text') set({ selection: [obj.id], editing: obj.id });
+    else if (obj.type === 'link') set({ selection: [obj.id], dialog: { kind: 'link', id: obj.id } });
     else if (obj.type === 'field') set({ selection: [obj.id], dialog: { kind: 'field', id: obj.id } });
     else set({ selection: [obj.id], openNote: obj.id });
   };
@@ -611,7 +651,14 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
     setMenu({ at: { x: e.clientX, y: e.clientY }, id });
   };
 
-  const menuItems: MenuItem[] = menu
+  const menuObj = menu ? objects.find((o) => o.id === menu.id) : undefined;
+  const menuItems: MenuItem[] = menuObj?.type === 'link'
+    ? [
+        { label: 'Edit link…', icon: <Link2 size={15} />, onClick: () => set({ dialog: { kind: 'link', id: menuObj.id } }) },
+        { separator: true },
+        { label: 'Delete link', icon: <Trash2 size={15} />, shortcut: 'Del', danger: true, onClick: () => deleteObjects(get().selection) },
+      ]
+    : menu
     ? [
         { label: 'Add comment', icon: <MessageSquarePlus size={15} />, onClick: () => set({ openNote: menu.id }) },
         { label: 'Duplicate', icon: <Copy size={15} />, shortcut: 'Ctrl+D', onClick: () => duplicateObjects(get().selection) },
@@ -629,6 +676,7 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
   const tx = svgTransform(page);
   const htmlStyle = { transform: cssTransform(page, zoom), width: page.w * zoom, height: page.h * zoom };
   const selected = objects.filter((o) => selection.includes(o.id));
+  const links = objects.filter((o): o is LinkObj => o.type === 'link' && !o.removed);
   const texts = objects.filter((o): o is TextObj => o.type === 'text');
   const hoverRect = hover ? (hover.kind === 'para' ? hover.p : hover.img.visible) : null;
   const cursor = editMode ? (hover?.kind === 'img' ? 'move' : hover?.kind === 'para' ? 'text' : 'default') : undefined;
@@ -678,28 +726,35 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
           {editMode &&
             free.images.map((m, i) => <rect key={`i${i}`} className="editable-box img" x={m.visible.x} y={m.visible.y} width={m.visible.w} height={m.visible.h} />)}
           {hoverRect && <rect className="hover-line" x={hoverRect.x - 1.5} y={hoverRect.y - 1.5} width={hoverRect.w + 3} height={hoverRect.h + 3} rx={1.5} />}
-          {draft && <DraftShape d={draft} />}
+          {linkMode && <LinkBoxes links={links} originals={origLinks} />}
+          {tool === 'crop' && page.crop && !draft && <CropShade page={page} r={page.crop} />}
+          {draft && <DraftShape d={draft} page={page} />}
         </g>
       </svg>
       <div className="ov-html ov-ui" style={htmlStyle}>
+        {(tool === 'select' || tool === 'hand') &&
+          links.map((o) =>
+            o.target ? (
+              <a
+                key={o.id}
+                className="link-hot"
+                href={'url' in o.target ? o.target.url : '#'}
+                title={describeTarget(o.target, get().pages)}
+                style={{ left: o.x * zoom, top: o.y * zoom, width: o.w * zoom, height: o.h * zoom }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  followLink(o.target);
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+              />
+            ) : null,
+          )}
         {objects.map((o) => (o.type === 'note' ? <NoteView key={o.id} o={o} zoom={zoom} active={openNote === o.id} /> : null))}
         {selected.map((o) => (o.id === editing ? null : <SelectionFrame key={o.id} o={o} zoom={zoom} handles={selected.length === 1} />))}
       </div>
       <ContextMenu at={menu?.at ?? null} items={menuItems} onClose={() => setMenu(null)} />
     </div>
   );
-}
-
-/** Font, style and text a paragraph of page text is rewritten with. */
-function paragraphStyle(pdfPage: PDFPageProxy | null, docId: string, para: Paragraph) {
-  const first = para.lines[0];
-  const f = pdfPage ? lineFont(pdfPage, first) : { font: 'sans' as const, metric: false, bold: false, italic: false };
-  const text = normalizeSymbols(para.lines.length > 1 ? para.text : first.text);
-  const style = { font: f.font, bold: f.bold, italic: f.italic, embedded: docFontFor(docId, first.fontName)?.id, text };
-  // The PDF's own font is kept only if it can draw the text.
-  const doc = activeDocFont(style);
-  if (!doc) style.embedded = undefined;
-  return { ...style, metric: f.metric || !!doc };
 }
 
 function overlapRatio(a: Rect, b: Rect) {
@@ -748,7 +803,7 @@ function useEditables(page: PageItem, pdfPage: PDFPageProxy | null, enabled: boo
   return state;
 }
 
-function DraftShape({ d }: { d: Draft }) {
+function DraftShape({ d, page }: { d: Draft; page: PageItem }) {
   const s = useStore((st) => st.style);
   if (d.kind === 'ink') return <path d={inkPath(d.pts)} fill="none" stroke={s.inkColor} strokeWidth={s.inkWidth} strokeLinecap="round" strokeLinejoin="round" opacity={s.opacity} />;
   if (d.kind === 'line') {
@@ -756,6 +811,8 @@ function DraftShape({ d }: { d: Draft }) {
   }
   const { r } = d;
   if (isFieldTool(d.tool) || d.tool === 'certSign') return <rect x={r.x} y={r.y} width={r.w} height={r.h} className="draft-field" />;
+  if (d.tool === 'link') return <rect x={r.x} y={r.y} width={r.w} height={r.h} className="link-box draft" />;
+  if (d.tool === 'crop') return <CropShade page={page} r={r} />;
   if (d.tool === 'whiteout') return <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="#fff" className="draft-outline" />;
   if (d.tool === 'redact') return <rect x={r.x} y={r.y} width={r.w} height={r.h} className="redact-box" />;
   const props = { fill: s.fill ?? 'none', stroke: s.stroke, strokeWidth: s.width, opacity: 0.85 };
@@ -876,4 +933,63 @@ function finishEditing(id: string) {
     }
   }
   endGesture();
+}
+
+/** Link areas while the link tool is on: links being edited, and the page's own links not touched yet. */
+function LinkBoxes({ links, originals }: { links: LinkObj[]; originals: OriginalLink[] }) {
+  const pages = useStore((s) => s.pages);
+  const objects = useStore((s) => s.objects);
+  // Originals already picked up (or deleted) are drawn by their link objects.
+  const taken = new Set(objects.flatMap((o) => (o.type === 'link' && o.orig ? [o.orig] : [])));
+  return (
+    <>
+      {originals
+        .filter((l) => !taken.has(l.id))
+        .map((l) => (
+          <rect key={l.id} data-orig={l.id} className="link-box orig" x={l.rect.x} y={l.rect.y} width={l.rect.w} height={l.rect.h}>
+            <title>{describeTarget(l.target, pages)}</title>
+          </rect>
+        ))}
+      {links.map((o) => (
+        <rect key={o.id} data-id={o.id} className="link-box" x={o.x} y={o.y} width={o.w} height={o.h}>
+          <title>{describeTarget(o.target, pages)}</title>
+        </rect>
+      ))}
+    </>
+  );
+}
+
+const NO_LINKS: OriginalLink[] = [];
+
+/** The page's own link annotations, for the link tool. */
+function useOriginalLinks(page: PageItem, pdfPage: PDFPageProxy | null, enabled: boolean) {
+  const doc = useStore((s) => s.docs[page.src]);
+  const pages = useStore((s) => s.pages);
+  const [links, setLinks] = useState<OriginalLink[]>([]);
+  useEffect(() => {
+    if (!enabled || !pdfPage || !doc) return;
+    let alive = true;
+    originalLinks(doc, pdfPage, page)
+      .then((l) => alive && setLinks(l))
+      .catch(() => alive && setLinks([]));
+    return () => {
+      alive = false;
+    };
+    // Targets name pages of the open document, so they follow page changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, pdfPage, doc, page.m, pages]);
+  return enabled ? links : NO_LINKS;
+}
+
+/** While cropping: the page outside the box shaded, and the box's edge. */
+function CropShade({ page, r }: { page: PageItem; r: Rect }) {
+  const outer = `M0 0H${page.w}V${page.h}H0Z`;
+  const inner = `M${r.x} ${r.y}V${r.y + r.h}H${r.x + r.w}V${r.y}Z`;
+  return (
+    <>
+      <path className="crop-shade" d={`${outer}${inner}`} fillRule="evenodd" />
+      <rect className="crop-edge-under" x={r.x} y={r.y} width={r.w} height={r.h} />
+      <rect className="crop-edge" x={r.x} y={r.y} width={r.w} height={r.h} />
+    </>
+  );
 }

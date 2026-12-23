@@ -61,7 +61,8 @@ export async function planRedaction(lib: PDFDocument, item: PageItem, pdfPage: P
     if (touches(quadRect(f.quad, m), marks)) return { fallback: 'it draws grouped content (a form XObject) that could not be read under a redaction mark', images: [] };
   }
 
-  const hits = a.images.map((im) => ({ im, rect: quadRect(im.quad, m) })).filter((h) => touches(h.rect, marks));
+  // Images entirely under marks are simply deleted; only partly covered ones need a painted copy.
+  const hits = a.images.map((im) => ({ im, rect: quadRect(im.quad, m) })).filter((h) => touches(h.rect, marks) && !whollyUnder(h.rect, marks));
   if (!hits.length) return { fallback: null, images: [] };
   const decoded = await findImages(pdfPage, item, { all: true });
   const used = new Set<number>();
@@ -140,7 +141,7 @@ export async function applyRedaction(out: PDFDocument, page: PDFPage, m: Matrix,
     for (const im of a.images) {
       const rect = quadRect(im.quad, m);
       if (!touches(rect, marks)) continue;
-      if (im.mask) {
+      if (im.mask || whollyUnder(rect, marks)) {
         edits.set(im.node, im.index, '');
         continue;
       }
@@ -159,6 +160,11 @@ export async function applyRedaction(out: PDFDocument, page: PDFPage, m: Matrix,
     if (edits.size) edits.commit();
   }
   removeAnnotations(out, page, m, marks);
+}
+
+/** True when marks cover the whole rectangle. */
+function whollyUnder(r: Rect, marks: Rect[]) {
+  return area(r) > 0 && covered(r, marks) >= 0.999;
 }
 
 const PATH_OPS = new Set(['m', 'l', 'c', 'v', 'y', 'h', 're', 'S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*']);

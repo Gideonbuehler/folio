@@ -17,6 +17,20 @@ export function displaySize(p: PageItem, zoom: number) {
 }
 
 /**
+ * The part of the page the viewer shows, in CSS pixels: its size, and where
+ * it sits in the whole page's box (`dx`, `dy`). The whole page unless it's
+ * cropped (or `full` asks for all of it, as while cropping).
+ */
+export function pageFrame(p: PageItem, zoom: number, full = false) {
+  const whole = displaySize(p, zoom);
+  if (!p.crop || full) return { w: whole.w, h: whole.h, dx: 0, dy: 0 };
+  const c = p.crop;
+  const a = pageToDisplay(p, zoom, { x: c.x, y: c.y });
+  const b = pageToDisplay(p, zoom, { x: c.x + c.w, y: c.y + c.h });
+  return { w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y), dx: Math.min(a.x, b.x), dy: Math.min(a.y, b.y) };
+}
+
+/**
  * Maps a point from page space to the page element's (unrotated) box in CSS
  * pixels. Inverse of `displayToPage`.
  */
@@ -50,7 +64,9 @@ function rotate(x: number, y: number, deg: Rotation): Point {
 
 /** Converts a viewport client point into page space for the page element. */
 export function clientToPage(el: Element, p: PageItem, zoom: number, cx: number, cy: number): Point {
-  const r = el.getBoundingClientRect();
+  // A cropped page's element is a window onto the whole page's box.
+  const box = el.classList.contains('page') ? (el.querySelector(':scope > .page-inner') ?? el) : el;
+  const r = box.getBoundingClientRect();
   return displayToPage(p, zoom, { x: cx - r.left, y: cy - r.top });
 }
 
@@ -94,6 +110,7 @@ export function objBounds(o: Obj, textSize?: (o: TextObj) => { w: number; h: num
     case 'whiteout':
     case 'redact':
     case 'field':
+    case 'link':
       return { x: o.x, y: o.y, w: o.w, h: o.h };
     case 'line':
     case 'arrow': {
@@ -176,6 +193,7 @@ export function resizeObj(o: Obj, from: Rect, to: Rect): Partial<Obj> {
     case 'whiteout':
     case 'redact':
     case 'field':
+    case 'link':
       return { x: to.x, y: to.y, w: Math.max(2, to.w), h: Math.max(2, to.h) } as Partial<Obj>;
     default:
       return {};

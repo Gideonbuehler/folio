@@ -45,6 +45,13 @@ export interface PageItem {
   baseRotate: number;
   /** PDF user space -> page space. */
   m: Matrix;
+  /** Visible part of the page, page space; saved as the CropBox. */
+  crop?: CropBox;
+}
+
+export interface CropBox extends Rect {
+  /** Delete the content outside the box from the file when saving, not just hide it. */
+  remove?: boolean;
 }
 
 /** Bundled font families (see lib/fontdb.ts). */
@@ -188,7 +195,41 @@ export interface FieldObj extends Base {
   role?: SignRole;
 }
 
-export type Obj = BoxObj | LineObj | InkObj | TextObj | MarkupObj | NoteObj | ImageObj | FillObj | FieldObj;
+/** Where a link goes: a web address, or a page of this document (and how far down, in page space). */
+export type LinkTarget = { url: string } | { page: string; y?: number };
+
+/**
+ * A link area. Links drawn in Folio have no `orig`; editing a link the PDF
+ * already has creates one with `orig` (pdf.js's id for it), and saving
+ * changes that annotation in place.
+ */
+export interface LinkObj extends Base {
+  type: 'link';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Null for an original link whose action Folio doesn't edit (named actions, scripts, other files): it's kept. */
+  target: LinkTarget | null;
+  orig?: string;
+  /** The original link's box and target when it was picked up, to tell whether it changed. */
+  base?: { x: number; y: number; w: number; h: number; target: LinkTarget | null };
+  /** An original link that was deleted. */
+  removed?: boolean;
+}
+
+/** An entry of the document outline (bookmarks panel). */
+export interface Bookmark {
+  id: string;
+  title: string;
+  /** A page of the document (and the spot on it), a web address, or nothing (a heading only). */
+  target: LinkTarget | null;
+  items: Bookmark[];
+  bold?: boolean;
+  italic?: boolean;
+}
+
+export type Obj = BoxObj | LineObj | InkObj | TextObj | MarkupObj | NoteObj | ImageObj | FillObj | FieldObj | LinkObj;
 export type ObjType = Obj['type'];
 
 export type Tool =
@@ -209,6 +250,10 @@ export type Tool =
   | 'redact'
   /** Drawing the box for a certificate signature. */
   | 'certSign'
+  /** Drawing and editing link areas. */
+  | 'link'
+  /** Drawing a crop box on a page. */
+  | 'crop'
   | FieldTool;
 
 export const FIELD_TOOLS = {
@@ -260,6 +305,11 @@ export type Dialog =
   | { kind: 'exportImages' }
   | { kind: 'createPdf'; files: File[] }
   | { kind: 'field'; id: string }
+  /** A link's target: an existing link object, or a new link area on a page. */
+  | { kind: 'link'; id?: string; draft?: { page: string; rect: Rect } }
+  /** Crop pages, starting from a box on one page (a drawn box, or the page's crop). */
+  | { kind: 'crop'; page: string; rect?: Rect }
+  | { kind: 'split' }
   | { kind: 'certSign' }
   | { kind: 'signatures' }
   | { kind: 'shortcuts' }

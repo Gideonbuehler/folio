@@ -36,7 +36,7 @@ import { Header } from './components/Header';
 import { TabBar } from './components/TabBar';
 import { RecoveryPrompt } from './components/SessionDialogs';
 import { Toolbar } from './components/Toolbar';
-import { Sidebar } from './components/Sidebar';
+import { openReplace, Sidebar } from './components/Sidebar';
 import { Viewer, setZoomAnchor } from './components/Viewer';
 import { OrganizeView } from './components/OrganizeView';
 import { Welcome } from './components/Welcome';
@@ -69,6 +69,8 @@ const TOOL_KEYS: Record<string, Tool> = {
   w: 'whiteout',
   x: 'redact',
   f: 'fieldText',
+  k: 'link',
+  c: 'crop',
 };
 
 export function App() {
@@ -285,6 +287,10 @@ function useShortcuts() {
                 input?.select();
               }, 0);
               return true;
+            case 'h':
+              if (!hasDoc) return false;
+              openReplace();
+              return true;
           }
           if (isTyping(e.target) || !hasDoc) return false;
           switch (key) {
@@ -334,7 +340,7 @@ function useShortcuts() {
               if (s.organize) return false;
               {
                 const page = s.pages[s.currentPage];
-                const ids = s.objects.filter((o) => o.page === page?.id).map((o) => o.id);
+                const ids = s.objects.filter((o) => o.page === page?.id && (o.type === 'link') === (s.tool === 'link') && !(o.type === 'link' && o.removed)).map((o) => o.id);
                 if (!ids.length) return false;
                 set({ selection: ids, editing: null });
               }

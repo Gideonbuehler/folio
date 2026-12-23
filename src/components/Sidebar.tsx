@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Bookmark,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   Files,
   LayoutGrid,
@@ -10,10 +9,13 @@ import {
   Plus,
   Search,
   CaseSensitive,
+  Replace,
+  ReplaceAll,
+  WholeWord,
   X,
   MessageSquareText,
 } from 'lucide-react';
-import type { Obj, PageItem } from '../types';
+import type { Obj } from '../types';
 import {
   actions,
   clearSearch,
@@ -23,17 +25,18 @@ import {
   movePages,
   runSearch,
   scrollToPage,
+  toast,
   updateObjects,
   useStore,
   type SidebarTab,
 } from '../store';
-import { applyMatrix, objBounds } from '../lib/geometry';
+import { objBounds } from '../lib/geometry';
 import { measureText } from '../lib/fonts';
 import { ContextMenu, IconButton } from './ui';
 import { Thumb } from './Thumb';
-import { openExternal } from '../lib/native';
 import { pageMenuItems } from './pageMenu';
 import { OBJ_LABEL } from './labels';
+import { BookmarksPanel } from './BookmarksPanel';
 
 const { get, set } = actions;
 
@@ -46,7 +49,7 @@ const TABS: { id: SidebarTab; label: string; icon: ReactNode }[] = [
 
 export function Sidebar() {
   const tab = useStore((s) => s.sidebar);
-  const count = useStore((s) => s.objects.length);
+  const count = useStore((s) => s.objects.filter((o) => o.type !== 'link').length);
   return (
     <div className="sidebar">
       <nav className="rail" aria-label="Panels">
@@ -67,7 +70,7 @@ export function Sidebar() {
       {tab && (
         <aside className="panel" aria-label={tab}>
           {tab === 'pages' && <PagesPanel />}
-          {tab === 'bookmarks' && <BookmarksPanel />}
+          {tab === 'bookmarks' && <BookmarksPanel head={(a) => <PanelHead title="Bookmarks">{a}</PanelHead>} />}
           {tab === 'comments' && <CommentsPanel />}
           {tab === 'search' && <SearchPanel />}
         </aside>
@@ -235,110 +238,6 @@ function PagesPanel() {
 /* Bookmarks                                                           */
 /* ------------------------------------------------------------------ */
 
-interface OutlineNode {
-  title: string;
-  dest: string | unknown[] | null;
-  url: string | null;
-  items: OutlineNode[];
-  bold?: boolean;
-  italic?: boolean;
-}
-
-function BookmarksPanel() {
-  const pages = useStore((s) => s.pages);
-  const docs = useStore((s) => s.docs);
-  const primary = pages[0] ? docs[pages[0].src] : undefined;
-  const [outline, setOutline] = useState<OutlineNode[] | null | undefined>(undefined);
-
-  useEffect(() => {
-    let alive = true;
-    setOutline(undefined);
-    primary?.pdf
-      .getOutline()
-      .then((o) => alive && setOutline(o as OutlineNode[] | null))
-      .catch(() => alive && setOutline(null));
-    return () => {
-      alive = false;
-    };
-  }, [primary]);
-
-  const go = async (node: OutlineNode) => {
-    if (!primary) return;
-    if (node.url) {
-      void openExternal(node.url);
-      return;
-    }
-    const dest = typeof node.dest === 'string' ? await primary.pdf.getDestination(node.dest) : node.dest;
-    if (!Array.isArray(dest)) return;
-    const ref = dest[0];
-    const index = typeof ref === 'number' ? ref : await primary.pdf.getPageIndex(ref as { num: number; gen: number });
-    const i = get().pages.findIndex((p) => p.src === primary.id && p.index === index);
-    if (i < 0) return;
-    const page: PageItem = get().pages[i];
-    let y: number | undefined;
-    if ((dest[1] as { name?: string })?.name === 'XYZ' && typeof dest[3] === 'number' && page.rotation === 0) {
-      y = Math.max(0, applyMatrix(page.m, (dest[2] as number) ?? 0, dest[3] as number).y - 12);
-    }
-    scrollToPage(i, y);
-  };
-
-  return (
-    <>
-      <PanelHead title="Bookmarks" />
-      <div className="panel-body">
-        {outline === undefined ? (
-          <p className="empty">Loading…</p>
-        ) : !outline?.length ? (
-          <div className="empty-state">
-            <Bookmark size={28} />
-            <p>This document has no bookmarks.</p>
-          </div>
-        ) : (
-          <ul className="tree">
-            {outline.map((n, i) => (
-              <OutlineItem key={i} node={n} go={go} depth={0} />
-            ))}
-          </ul>
-        )}
-      </div>
-    </>
-  );
-}
-
-function OutlineItem({ node, go, depth }: { node: OutlineNode; go: (n: OutlineNode) => void; depth: number }) {
-  const [open, setOpen] = useState(depth < 1);
-  const kids = node.items?.length > 0;
-  return (
-    <li>
-      <div className="tree-row" style={{ paddingLeft: 6 + depth * 14 }}>
-        {kids ? (
-          <button type="button" className="tree-toggle" onClick={() => setOpen(!open)} aria-label={open ? 'Collapse' : 'Expand'}>
-            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          </button>
-        ) : (
-          <span className="tree-toggle" />
-        )}
-        <button
-          type="button"
-          className="tree-label"
-          style={{ fontWeight: node.bold ? 600 : undefined, fontStyle: node.italic ? 'italic' : undefined }}
-          onClick={() => go(node)}
-          title={node.title}
-        >
-          {node.title}
-        </button>
-      </div>
-      {kids && open && (
-        <ul>
-          {node.items.map((c, i) => (
-            <OutlineItem key={i} node={c} go={go} depth={depth + 1} />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* Comments                                                            */
 /* ------------------------------------------------------------------ */
@@ -361,7 +260,7 @@ function CommentsPanel() {
   const list = useMemo(() => {
     const isComment = (o: Obj) => o.type === 'note' || o.type === 'highlight' || o.type === 'underline' || o.type === 'strike' || !!o.comment;
     return objects
-      .filter((o) => pageIndex.has(o.page) && (filter === 'all' || isComment(o)))
+      .filter((o) => o.type !== 'link' && pageIndex.has(o.page) && (filter === 'all' || isComment(o)))
       .map((o) => ({ o, i: pageIndex.get(o.page)!, b: objBounds(o, measureText) }))
       .sort((a, b) => a.i - b.i || a.b.y - b.b.y || a.b.x - b.b.x);
   }, [objects, pageIndex, filter]);
@@ -439,13 +338,66 @@ function CommentCard({ o, active, onFocus }: { o: Obj; active: boolean; onFocus:
 /* Search                                                              */
 /* ------------------------------------------------------------------ */
 
+/** Ctrl+H: the search panel opens with the replace row showing. */
+let replaceWanted = false;
+/** The replace row stays open while switching tabs or panels. */
+let replaceShown = false;
+const REPLACE_EVENT = 'folio:replace';
+
+export function openReplace() {
+  replaceWanted = true;
+  set({ sidebar: 'search', organize: false });
+  setTimeout(() => window.dispatchEvent(new Event(REPLACE_EVENT)), 0);
+}
+
 function SearchPanel() {
   const search = useStore((s) => s.search);
   const pages = useStore((s) => s.pages);
+  const busy = useStore((s) => s.busy);
   const [q, setQ] = useState(search.query);
+  const [showReplace, setShowReplaceState] = useState(replaceWanted || replaceShown);
+  const setShowReplace = (on: boolean) => {
+    replaceShown = on;
+    setShowReplaceState(on);
+  };
+  const [replacement, setReplacement] = useState('');
+  const [working, setWorking] = useState(false);
   const pageIndex = useMemo(() => new Map(pages.map((p, i) => [p.id, i])), [pages]);
   const listRef = useRef<HTMLDivElement>(null);
+  const replaceRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    const open = () => {
+      replaceWanted = false;
+      setShowReplace(true);
+      // With a word to find already, the cursor goes where the new wording is typed.
+      const target = q.trim() ? replaceRef.current : document.querySelector<HTMLInputElement>('.search-input');
+      target?.focus();
+      target?.select();
+    };
+    if (replaceWanted) open();
+    window.addEventListener(REPLACE_EVENT, open);
+    return () => window.removeEventListener(REPLACE_EVENT, open);
+  }, [q]);
+
+  const replace = async (which: 'one' | 'all') => {
+    if (!q.trim() || working || busy) return;
+    setWorking(true);
+    try {
+      const { replaceMatches, describeReport } = await import('../lib/replace');
+      const report = await replaceMatches(q, replacement, { matchCase: search.matchCase, wholeWord: search.wholeWord }, which);
+      if (report) {
+        const skipped = report.skipped.scanned + report.skipped.content + report.skipped.other;
+        toast(describeReport(report), report.replaced && !skipped ? 'success' : report.replaced ? 'info' : 'error');
+      }
+    } catch (e) {
+      console.error(e);
+      toast(`Replace failed: ${(e as Error).message}`, 'error');
+    } finally {
+      actions.set({ busy: null });
+      setWorking(false);
+    }
+  };
   useEffect(() => {
     if (q === search.query) return;
     const t = setTimeout(() => (q.trim() ? runSearch(q) : clearSearch()), 250);
@@ -495,10 +447,44 @@ function SearchPanel() {
             <X size={14} />
           </button>
         )}
-        <IconButton tip="Match case" active={search.matchCase} className="sm" onClick={() => runSearch(q, !search.matchCase)}>
+        <IconButton tip="Match case" active={search.matchCase} className="sm" onClick={() => runSearch(q, { matchCase: !search.matchCase })}>
           <CaseSensitive size={16} />
         </IconButton>
+        <IconButton tip="Whole words" active={search.wholeWord} className="sm" onClick={() => runSearch(q, { wholeWord: !search.wholeWord })}>
+          <WholeWord size={16} />
+        </IconButton>
+        <IconButton tip="Replace" shortcut="Ctrl+H" active={showReplace} className="sm" onClick={() => setShowReplace(!showReplace)}>
+          <Replace size={16} />
+        </IconButton>
       </div>
+      {showReplace && (
+        <>
+          <div className="search-box">
+            <Replace size={15} className="search-icon" />
+            <input
+              ref={replaceRef}
+              className="search-input replace-input"
+              placeholder="Replace with"
+              value={replacement}
+              onChange={(e) => setReplacement(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') void replace(e.ctrlKey || e.metaKey ? 'all' : 'one');
+                if (e.key === 'Escape') setShowReplace(false);
+              }}
+            />
+          </div>
+          <div className="replace-actions">
+            <button type="button" className="btn btn-sm" disabled={!q.trim() || !search.hits.length || working} onClick={() => void replace('one')} data-tip="Replace this match  ·  Enter">
+              <Replace size={14} /> Replace
+            </button>
+            <button type="button" className="btn btn-sm" disabled={!q.trim() || !search.hits.length || working} onClick={() => void replace('all')} data-tip="Replace every match  ·  Ctrl+Enter">
+              <ReplaceAll size={14} /> Replace all
+            </button>
+            {working && <span className="replace-working">Replacing…</span>}
+          </div>
+        </>
+      )}
       {search.query.trim() && (
         <div className="search-summary">
           <span>

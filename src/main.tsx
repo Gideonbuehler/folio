@@ -3,6 +3,7 @@ import './pdfjs-layers.css';
 import './styles.css';
 import './acrobat.css';
 import './sign.css';
+import './edit-tools.css';
 import { App } from './App';
 import { openDocuments, useStore } from './store';
 
@@ -13,7 +14,7 @@ if (import.meta.env.DEV) {
     open: (bytes: Uint8Array, name = 'test.pdf') => openDocuments([{ file: new File([bytes as BlobPart], name, { type: 'application/pdf' }), handle: null }]),
     build: () => import('./lib/export').then(({ buildPdf }) => {
       const s = useStore.getState();
-      return buildPdf({ docs: s.docs, pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope });
+      return buildPdf({ docs: s.docs, pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope, outline: s.outline });
     }),
     create: () => import('./lib/create'),
     recognize: (pageIds?: string[]) => import('./lib/ocr').then(({ recognizeText }) => recognizeText(pageIds)),

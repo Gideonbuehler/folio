@@ -3,7 +3,7 @@ import { AnnotationLayer, AnnotationMode, TextLayer, type PDFPageProxy, type Ren
 import { Trash2, X } from 'lucide-react';
 import type { Obj, PageItem } from '../types';
 import { actions, deleteObjects, refreshSearchPage, searchIsStale, updateObjects, useStore } from '../store';
-import { displaySize, objBounds, pageToDisplay } from '../lib/geometry';
+import { displaySize, objBounds, pageFrame, pageToDisplay } from '../lib/geometry';
 import { measureText } from '../lib/fonts';
 import { IMAGE_RESOURCES, pageMeasured, viewportFor } from '../lib/pdfjs';
 import { pageText, pageTextKey } from '../lib/pagetext';
@@ -196,6 +196,17 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
     return () => clearTimeout(t);
   }, [textLayer, pdfPage, page, zoom]);
 
+  /* Links edited with the link tool are shown by the overlay instead of pdf.js. */
+  const [annotsDrawn, setAnnotsDrawn] = useState(0);
+  // A link whose action Folio keeps (target null) stays clickable through pdf.js until it's deleted.
+  const edited = useMemo(() => objects.flatMap((o) => (o.type === 'link' && o.orig && (o.removed || o.target) ? [o.orig] : [])).join(' '), [objects]);
+  useEffect(() => {
+    const ids = new Set(edited.split(' '));
+    annotRef.current?.querySelectorAll<HTMLElement>('section[data-annotation-id]').forEach((el) => {
+      el.style.display = ids.has(el.dataset.annotationId ?? '') ? 'none' : '';
+    });
+  }, [edited, annotsDrawn]);
+
   /* Annotation layer: links and fillable form fields. */
   useEffect(() => {
     const div = annotRef.current;
@@ -235,6 +246,7 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       // Typing in a form field is a change worth saving.
       div.addEventListener('input', () => actions.set({ dirty: true }));
       div.addEventListener('change', () => actions.set({ dirty: true }));
+      if (alive) setAnnotsDrawn((n) => n + 1);
     })().catch((e) => console.warn('Annotation layer failed', e));
     return () => {
       alive = false;
@@ -242,11 +254,15 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdfPage, doc, page.index, page.rotation, formsVersion]);
 
+  // A cropped page shows its crop box; while cropping, the whole page.
+  const cropping = useStore((s) => s.tool === 'crop');
+  const frame = pageFrame(page, zoom, cropping);
+  const cut = Math.abs(frame.w - w) > 0.5 || Math.abs(frame.h - h) > 0.5;
   const style = {
     top,
     left,
-    width: w,
-    height: h,
+    width: frame.w,
+    height: frame.h,
     '--scale-factor': zoom,
     '--total-scale-factor': zoom,
     '--user-unit': 1,
@@ -255,7 +271,8 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
   } as CSSProperties;
 
   return (
-    <div ref={pageRef} className={`page ${rendered ? 'rendered' : ''}`} style={style} data-page-id={page.id} data-page-index={index}>
+    <div className={`page ${rendered ? 'rendered' : ''} ${cut ? 'cropped' : ''}`} style={style} data-page-id={page.id} data-page-index={index}>
+      <div ref={pageRef} className="page-inner" style={cut ? { left: -frame.dx, top: -frame.dy, width: w, height: h } : undefined}>
       <canvas ref={canvasRef} className="page-canvas" />
       <div ref={textRef} className="textLayer" />
       <SearchHits page={page} zoom={zoom} textLayer={textLayer} layerKey={layerKey} pageRef={pageRef} />
@@ -265,6 +282,7 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       <CommentPopup page={page} zoom={zoom} objects={objects} />
       <ScanNotice page={page} doc={doc} recognized={!!ocr} />
       {!rendered && <div className="page-loading" />}
+      </div>
     </div>
   );
 });

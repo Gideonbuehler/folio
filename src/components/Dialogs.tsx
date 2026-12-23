@@ -18,6 +18,10 @@ import { DeclineDialog } from './SigningBar';
 import { ServicesDialog } from './ServicesDialog';
 import { AboutDialog, UpdateDialog } from './UpdateDialogs';
 import { CreatePdfDialog } from './CreatePdf';
+import { LinkDialog } from './LinkDialog';
+import { CropDialog } from './CropDialog';
+import { SplitDialog } from './SplitDialog';
+import { parseRange } from '../lib/pageranges';
 
 const close = () => actions.set({ dialog: null });
 
@@ -66,6 +70,12 @@ export function DialogHost() {
       return <UpdateDialog />;
     case 'about':
       return <AboutDialog />;
+    case 'link':
+      return <LinkDialog id={dialog.id} draft={dialog.draft} />;
+    case 'crop':
+      return <CropDialog key={`${dialog.page}:${JSON.stringify(dialog.rect ?? null)}`} page={dialog.page} rect={dialog.rect} />;
+    case 'split':
+      return <SplitDialog />;
   }
 }
 
@@ -74,23 +84,6 @@ export function DialogHost() {
 /* ------------------------------------------------------------------ */
 
 type Scope = 'all' | 'current' | 'range';
-
-/** Parses "1-3, 5, 8-" into zero-based indices. */
-function parseRange(text: string, count: number): number[] {
-  const out = new Set<number>();
-  for (const part of text.split(/[,;\s]+/).filter(Boolean)) {
-    const m = part.match(/^(\d*)\s*-\s*(\d*)$/);
-    if (m) {
-      const a = m[1] ? Number(m[1]) : 1;
-      const b = m[2] ? Number(m[2]) : count;
-      for (let i = Math.max(1, a); i <= Math.min(count, b); i++) out.add(i - 1);
-    } else if (/^\d+$/.test(part)) {
-      const n = Number(part);
-      if (n >= 1 && n <= count) out.add(n - 1);
-    }
-  }
-  return [...out].sort((a, b) => a - b);
-}
 
 function scopePages(scope: Scope, range: string): PageItem[] {
   const s = actions.get();
@@ -621,6 +614,8 @@ const SHORTCUTS: [string, string][] = [
   ['Insert image / Fill & sign', 'I / S'],
   ['Whiteout / Redact', 'W / X'],
   ['Text form field', 'F'],
+  ['Link', 'K'],
+  ['Crop pages', 'C'],
   ['Open', `${MOD}+O`],
   ['Next / previous tab', `${MOD}+Tab / ${MOD}+Shift+Tab`],
   ['Close tab', `${MOD}+W`],
@@ -628,6 +623,7 @@ const SHORTCUTS: [string, string][] = [
   ['Print', `${MOD}+P`],
   ['Undo / Redo', `${MOD}+Z / ${MOD}+Shift+Z`],
   ['Find', `${MOD}+F`],
+  ['Find and replace', `${MOD}+H`],
   ['Zoom in / out / 100%', `${MOD}+= / ${MOD}+− / ${MOD}+0`],
   ['Fit width / Fit page', `${MOD}+1 / ${MOD}+2`],
   ['Copy / Paste / Duplicate', `${MOD}+C / ${MOD}+V / ${MOD}+D`],

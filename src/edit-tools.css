@@ -1,0 +1,182 @@
+/* Find and replace, links, bookmarks editing, crop and split. */
+
+.btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+.replace-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -2px 10px 10px;
+}
+.replace-working {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* Links */
+.link-box {
+  fill: rgb(37 99 235 / 0.08);
+  stroke: rgb(37 99 235 / 0.85);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: move;
+}
+.link-box.orig {
+  fill: rgb(37 99 235 / 0.04);
+  stroke: rgb(37 99 235 / 0.55);
+  cursor: pointer;
+}
+.link-box.draft {
+  pointer-events: none;
+  stroke-dasharray: none;
+}
+.overlay.capture.tool-link [data-id] {
+  cursor: move;
+}
+.link-hot {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.link-hot:hover {
+  background: rgb(37 99 235 / 0.1);
+  outline: 1px solid rgb(37 99 235 / 0.35);
+}
+.link-target {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.link-page-input {
+  width: 110px;
+}
+
+/* Bookmarks */
+.bm-body:focus {
+  outline: none;
+}
+.bm-row {
+  position: relative;
+}
+.bm-row.selected {
+  background: var(--accent-soft);
+}
+.bm-row.gone .tree-label {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.bm-row.drop-inside {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.bm-row.drop-before::before,
+.bm-row.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.bm-row.drop-before::before {
+  top: -1px;
+}
+.bm-row.drop-after::after {
+  bottom: -1px;
+}
+.bm-rename {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+}
+.empty-hint {
+  color: var(--text-3);
+  font-size: 12px;
+  max-width: 220px;
+  text-align: center;
+}
+
+/* Crop */
+.page-inner {
+  position: absolute;
+  inset: 0;
+}
+.page.cropped {
+  overflow: hidden;
+}
+.thumb-inner {
+  position: absolute;
+  inset: 0;
+}
+.thumb-inner > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.crop-shade {
+  fill: rgb(20 24 33 / 0.45);
+  pointer-events: none;
+}
+.crop-edge {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.crop-edge-under {
+  fill: none;
+  stroke: rgb(0 0 0 / 0.7);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.overlay.capture.tool-crop {
+  cursor: crosshair;
+}
+.crop-margins {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.crop-margins input {
+  width: 100%;
+}
+.crop-note {
+  margin: -4px 0 0 46px;
+}
+
+/* Split */
+.split-number {
+  width: 110px;
+}
+.split-error {
+  color: var(--danger);
+}
+.split-preview ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 3px;
+  font-size: 12.5px;
+}
+.split-name {
+  color: var(--text);
+}
+.split-pages {
+  color: var(--text-3);
+}

@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Obj, PageItem } from '../types';
 import { useStore } from '../store';
-import { displaySize } from '../lib/geometry';
+import { displaySize, pageFrame } from '../lib/geometry';
 import { thumbnail } from '../lib/thumbs';
 import { getLive, pageLiveKeys } from '../lib/live';
 import { StaticObjects } from './objects';
@@ -61,12 +61,18 @@ export const Thumb = memo(function Thumb({ page, width, objects }: { page: PageI
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seen, doc, page, width, liveKey]);
 
+  // A cropped page shows its crop box: the whole page, scaled and moved inside a smaller window.
   const d = displaySize(page, 1);
-  const h = (width * d.h) / d.w;
+  const f = pageFrame(page, 1);
+  const k = width / f.w;
+  const cut = f.w < d.w - 0.5 || f.h < d.h - 0.5;
+  const inner = cut ? { position: 'absolute' as const, left: -f.dx * k, top: -f.dy * k, width: d.w * k, height: d.h * k } : undefined;
   return (
-    <div ref={ref} className="thumb-img" style={{ width, height: h }}>
-      {state ? <img src={state.url} alt="" draggable={false} /> : <div className="thumb-skeleton" />}
-      <StaticObjects page={page} objects={objects} zoom={width / d.w} native={state?.native} />
+    <div ref={ref} className="thumb-img" style={{ width, height: f.h * k }}>
+      <div className="thumb-inner" style={inner}>
+        {state ? <img src={state.url} alt="" draggable={false} /> : <div className="thumb-skeleton" />}
+        <StaticObjects page={page} objects={objects} zoom={k} native={state?.native} />
+      </div>
     </div>
   );
 });

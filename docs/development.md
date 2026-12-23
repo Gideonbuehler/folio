@@ -324,6 +324,52 @@ them together (here `eng+deu`). Language codes are listed in
   streams are stored once, uncompressed streams are compressed, and embedded
   thumbnails and other applications' private data are dropped. The toast after
   saving reports the size before and after.
+- **Find and replace** (Ctrl+H, or the Replace button in the search panel):
+  Replace changes the current match and moves to the next, Replace all changes
+  every match as one undoable step. Match case and Whole words apply to both.
+  Each replacement goes through Edit mode: the paragraph's original wording is
+  taken out of the content stream and set again in its font, reflowed in its
+  column, so nothing is painted over. A toast says how many were replaced and
+  which couldn't be: recognized text on scanned pages (there is no text in the
+  file to rewrite), and text Edit mode can't change in place (rotated text, or
+  a match split across separate blocks).
+- **Links** (K): drag a box to make a link to a web address (or an email
+  address) or to a page of the document. With the tool on, the document's own
+  links show as boxes too: drag to move, use the handles to resize,
+  double-click to change where it goes, Delete to remove it. Outside the tool,
+  links you made or changed work in the viewer like the others. Saving edits
+  the original link annotations in place (their border and other settings
+  stay) and adds the new ones; links to pages of the document are pointed at
+  those pages in the saved file, and a link to a page that isn't in it (deleted,
+  or left out of an extract) is removed, with a note.
+- **Bookmarks** (sidebar): + adds a bookmark after the selected one, named
+  after the text selected on the page and pointing at it, or at the current
+  view when nothing is selected (type its name). Double-click or F2 renames,
+  Delete removes, drag to reorder (drop on the middle of a bookmark to nest it
+  inside), and right-click for Set to current view, Move in / Move out, bold
+  and italic. Every change is one undo step and is saved as the file's
+  outline. Extracted pages and split parts keep the bookmarks that point at
+  them.
+- **Crop pages** (C, or Tools > Crop pages): drag a box on a page, then choose
+  the pages (this one, the selected thumbnails, all, or a range) and adjust the
+  margins in inches; other pages keep the same margins from their edges.
+  **Remove white margins** crops each page to what's printed on it (objects you
+  added included). While the tool is on, pages show whole with the crop
+  shaded; double-click a page to change or remove its crop. Cropping is one
+  undo step and is saved as the CropBox, so the content outside stays in the
+  file and any editor can uncrop it, unless you turn on **Delete the content
+  outside the crop box**: then saving removes it with the redaction engine
+  (text, images, drawings and annotations outside the box) and shrinks the
+  page to the box.
+- **Split document** (Tools > Split document…): every N pages, by page ranges
+  (one file per range, such as `1-3, 4-6, 7-`), at each top-level bookmark
+  (files named after them; pages before the first bookmark go with it), or by
+  file size (each file takes as many pages as fit under the limit, found by
+  building trial versions; a page larger than the limit goes alone). The dialog
+  lists the files before splitting. Each part is built by the normal save path,
+  with your unsaved edits, and keeps the links and bookmarks that point inside
+  it. The desktop app asks for a folder (and before replacing files there);
+  browsers that can write to a folder do the same, others download a ZIP.
 - **Recognize text** (OCR): scanned pages get a small "Scanned page" notice;
   click **Recognize text** there for that page, or use **Tools > Recognize
   text** for every scanned page. Recognition runs on your device

@@ -15,6 +15,7 @@ export const OBJ_LABEL: Record<ObjType, string> = {
   whiteout: 'Whiteout',
   redact: 'Redaction',
   field: 'Form field',
+  link: 'Link',
 };
 
 export const FIELD_LABEL: Record<FieldKind, string> = {

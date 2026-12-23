@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import type { Dialog, DocMeta, Obj, PageItem, Rotation, SourceDoc, Tool, ToolStyle } from './types';
+import type { Bookmark, Dialog, DocMeta, Obj, PageItem, Rotation, SourceDoc, Tool, ToolStyle } from './types';
 import type { TextContent } from 'pdfjs-dist/types/src/display/api';
 import { loadSource, measureGuessed, PasswordCancelled, textItems, type PageGeometry } from './lib/pdfjs';
 import { pageText } from './lib/pagetext';
@@ -18,6 +18,8 @@ interface Snapshot {
   ocr: Record<string, OcrPage>;
   /** The document's signature request, if it has one (see lib/envelope). */
   envelope: Envelope | null;
+  /** Bookmarks once edited in Folio; null keeps the source file's own (see lib/bookmarks). */
+  outline: Bookmark[] | null;
 }
 
 export interface SearchPart {
@@ -38,6 +40,16 @@ export interface Toast {
   id: string;
   text: string;
   kind: 'info' | 'error' | 'success';
+}
+
+export interface SearchState {
+  query: string;
+  matchCase: boolean;
+  /** Only matches that are whole words. */
+  wholeWord: boolean;
+  hits: SearchHit[];
+  active: number;
+  running: boolean;
 }
 
 export type SidebarTab = 'pages' | 'bookmarks' | 'comments' | 'search';
@@ -83,7 +95,7 @@ interface State extends Snapshot {
   userEmail: string;
   style: ToolStyle;
   toasts: Toast[];
-  search: { query: string; matchCase: boolean; hits: SearchHit[]; active: number; running: boolean };
+  search: SearchState;
 }
 
 const DEFAULT_STYLE: ToolStyle = {
@@ -154,6 +166,7 @@ export const useStore = create<State>()(() => ({
   meta: EMPTY_META,
   ocr: {},
   envelope: null,
+  outline: null,
   fileName: '',
   fileHandle: null,
   dirty: false,
@@ -180,13 +193,13 @@ export const useStore = create<State>()(() => ({
   userEmail: loadString('userEmail', ''),
   style: loadPref('style', DEFAULT_STYLE),
   toasts: [],
-  search: { query: '', matchCase: false, hits: [], active: -1, running: false },
+  search: { query: '', matchCase: false, wholeWord: false, hits: [], active: -1, running: false },
 }));
 
 const get = useStore.getState;
 const set = useStore.setState;
 
-const snap = (s: Snapshot): Snapshot => ({ pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope ?? null });
+const snap = (s: Snapshot): Snapshot => ({ pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope ?? null, outline: s.outline ?? null });
 
 /* ------------------------------------------------------------------ */
 /* History                                                             */
@@ -212,7 +225,7 @@ export function endGesture() {
   const s = get();
   const base = s.gestureBase;
   if (!base) return;
-  const changed = base.pages !== s.pages || base.objects !== s.objects || base.meta !== s.meta || base.ocr !== s.ocr;
+  const changed = base.pages !== s.pages || base.objects !== s.objects || base.meta !== s.meta || base.ocr !== s.ocr || base.outline !== s.outline;
   set(changed ? { gestureBase: null, past: [...s.past, base].slice(-300), future: [], dirty: true } : { gestureBase: null });
 }
 
@@ -276,6 +289,8 @@ export function updateObjectsTransient(ids: string[], patch: Patch) {
 
 /** What deleting an object leaves behind: edits of original content become erasures. */
 function tombstone(o: Obj): Obj | null {
+  // An original link stays as a record that it was deleted.
+  if (o.type === 'link' && o.orig) return { ...o, removed: true };
   if ((o.type === 'text' || o.type === 'image') && o.cover) {
     const c = o.cover;
     return {
@@ -359,6 +374,11 @@ function detach(o: Obj): Obj {
     delete o.orig;
   }
   if (o.type === 'whiteout') delete o.erase;
+  if (o.type === 'link') {
+    delete o.orig;
+    delete o.base;
+    delete o.removed;
+  }
   return o;
 }
 
@@ -391,7 +411,9 @@ export function setHole(id: string, on: boolean) {
 }
 
 export function setTool(tool: Tool) {
-  set({ tool, editing: null, selection: tool === 'select' ? get().selection : [], openNote: null });
+  // Links are only selected while the link tool is on.
+  const keep = tool === 'select' ? get().selection.filter((id) => get().objects.find((o) => o.id === id)?.type !== 'link') : [];
+  set({ tool, editing: null, selection: keep, openNote: null });
 }
 
 /** After creating an object, one-shot tools fall back to Select. */
@@ -707,6 +729,16 @@ export function setMeta(meta: DocMeta) {
   commit(() => ({ meta }));
 }
 
+/** Replaces the bookmarks as one undoable step. */
+export function setOutline(outline: Bookmark[]) {
+  commit(() => ({ outline }));
+}
+
+/** Where the viewer is scrolled to: the page, and how far down it (page points). */
+export function currentView() {
+  return viewportProbe?.() ?? null;
+}
+
 /* ------------------------------------------------------------------ */
 /* Search                                                              */
 /* ------------------------------------------------------------------ */
@@ -715,8 +747,21 @@ let searchRun = 0;
 /** For each page, which text (see pageTextKey) the current hits were found in. */
 const searchedText = new Map<string, string>();
 
-/** Matches of `needle` in a page's text; `parts` index the text layer's items. */
-function pageHits(page: PageItem, tc: TextContent, needle: string, matchCase: boolean, limit: number): SearchHit[] {
+export interface MatchOptions {
+  matchCase: boolean;
+  wholeWord: boolean;
+}
+
+/** A global regular expression finding `query` the way search and replace do. */
+export function matcher(query: string, { matchCase, wholeWord }: MatchOptions) {
+  const body = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // A word boundary that knows letters outside ASCII.
+  const src = wholeWord ? `(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])` : body;
+  return new RegExp(src, `gu${matchCase ? '' : 'i'}`);
+}
+
+/** Matches of `re` in a page's text; `parts` index the text layer's items. */
+function pageHits(page: PageItem, tc: TextContent, re: RegExp, limit: number): SearchHit[] {
   const hits: SearchHit[] = [];
   const items = textItems(tc);
   // Concatenate items, remembering where each character came from.
@@ -735,14 +780,15 @@ function pageHits(page: PageItem, tc: TextContent, needle: string, matchCase: bo
       offset.push(0);
     }
   });
-  const hay = matchCase ? text : text.toLowerCase();
-  let from = 0;
+  re.lastIndex = 0;
   while (hits.length < limit) {
-    const at = hay.indexOf(needle, from);
-    if (at < 0) break;
-    from = at + needle.length;
+    const found = re.exec(text);
+    if (!found) break;
+    const at = found.index;
+    const len = found[0].length;
+    if (!len) break;
     const parts: SearchPart[] = [];
-    for (let c = at; c < at + needle.length; c++) {
+    for (let c = at; c < at + len; c++) {
       const item = owner[c];
       if (item < 0) continue;
       const last = parts[parts.length - 1];
@@ -753,8 +799,8 @@ function pageHits(page: PageItem, tc: TextContent, needle: string, matchCase: bo
       page: page.id,
       parts,
       before: text.slice(Math.max(0, at - 40), at).replace(/\s+/g, ' '),
-      match: text.slice(at, at + needle.length),
-      after: text.slice(at + needle.length, at + needle.length + 60).replace(/\s+/g, ' '),
+      match: text.slice(at, at + len),
+      after: text.slice(at + len, at + len + 60).replace(/\s+/g, ' '),
     });
   }
   return hits;
@@ -765,16 +811,19 @@ const objectsOn = (objects: Obj[], pageId: string) => objects.filter((o) => o.pa
 /** The latest search in each tab; an older one stops when a newer one starts. */
 const searchRuns = new Map<string | null, number>();
 
-export async function runSearch(query: string, matchCase = get().search.matchCase) {
+/** Searches the document; `quiet` doesn't jump to the first hit while results come in. */
+export async function runSearch(query: string, opts: Partial<MatchOptions> & { quiet?: boolean } = {}) {
   const run = ++searchRun;
   // Results belong to the tab the search started in, even if another is active by the time they arrive.
   const tab = get().activeTab;
   searchRuns.set(tab, run);
   const stale = () => searchRuns.get(tab) !== run || !tabState(tab);
   const q = query.trim();
-  patchTab(tab, { search: { query, matchCase, hits: [], active: -1, running: !!q } });
+  const matchCase = opts.matchCase ?? get().search.matchCase;
+  const wholeWord = opts.wholeWord ?? get().search.wholeWord;
+  patchTab(tab, { search: { query, matchCase, wholeWord, hits: [], active: -1, running: !!q } });
   if (!q) return;
-  const needle = matchCase ? q : q.toLowerCase();
+  const re = matcher(q, { matchCase, wholeWord });
   const hits: SearchHit[] = [];
   const { pages, docs, objects, ocr } = tabState(tab)!;
   for (const page of pages) {
@@ -784,10 +833,10 @@ export async function runSearch(query: string, matchCase = get().search.matchCas
     const { key, content } = await pageText(doc, page, objectsOn(objects, page.id), ocr[ocrKey(page)]);
     if (stale()) return;
     searchedText.set(page.id, key);
-    hits.push(...pageHits(page, content, needle, matchCase, Math.max(0, 5000 - hits.length)));
+    hits.push(...pageHits(page, content, re, Math.max(0, 5000 - hits.length)));
     if (hits.length && tabState(tab)!.search.hits.length === 0) {
       patchTab(tab, (s) => ({ search: { ...s.search, hits: [...hits], active: 0 } }));
-      if (get().activeTab === tab) gotoHit(0);
+      if (get().activeTab === tab && !opts.quiet) gotoHit(0);
     }
   }
   if (stale()) return;
@@ -810,8 +859,7 @@ export async function refreshSearchPage(pageId: string) {
   const run = searchRun;
   const { key, content } = await pageText(doc, page, objectsOn(s.objects, pageId), s.ocr[ocrKey(page)]);
   if (run !== searchRun) return;
-  const { matchCase } = get().search;
-  const fresh = pageHits(page, content, matchCase ? q : q.toLowerCase(), matchCase, 5000);
+  const fresh = pageHits(page, content, matcher(q, get().search), 5000);
   searchedText.set(pageId, key);
   set((st) => {
     const order = new Map(st.pages.map((p, i) => [p.id, i]));
@@ -843,7 +891,8 @@ export function clearSearch() {
   searchRun++;
   searchRuns.delete(get().activeTab);
   for (const p of get().pages) searchedText.delete(p.id);
-  set({ search: { query: '', matchCase: get().search.matchCase, hits: [], active: -1, running: false } });
+  const { matchCase, wholeWord } = get().search;
+  set({ search: { query: '', matchCase, wholeWord, hits: [], active: -1, running: false } });
 }
 
 /* ------------------------------------------------------------------ */
@@ -893,6 +942,7 @@ function freshDoc(): DocState {
     meta: EMPTY_META,
     ocr: {},
     envelope: null,
+    outline: null,
     fileName: '',
     fileHandle: null,
     dirty: false,
@@ -908,7 +958,7 @@ function freshDoc(): DocState {
     openNote: null,
     pageSelection: [],
     organize: false,
-    search: { query: '', matchCase: false, hits: [], active: -1, running: false },
+    search: { query: '', matchCase: false, wholeWord: false, hits: [], active: -1, running: false },
   };
 }
 
