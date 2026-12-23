@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Lock } from 'lucide-react';
-import type { DocMeta, FontFamily, Obj, PageItem, TextObj } from '../types';
+import type { DocMeta, PageItem } from '../types';
 import { actions, commit, savePref, setMeta, setUserName, useStore } from '../store';
 import { currentSize, exportImages, exportOffice, saveDocument } from '../lib/commands';
 import { isScanned } from '../lib/ocr';
@@ -8,10 +8,10 @@ import { ocrKey } from '../lib/ocrModel';
 import type { OfficeFormat } from '../lib/office';
 import { REDUCE_PRESETS, type ReducePreset } from '../lib/reduce';
 import { settleGeometry } from '../lib/pdfjs';
-import { FONT_LABEL, measureText, useFontsVersion } from '../lib/fonts';
-import { fontStack, loadFontsFor } from '../lib/fontdb';
-import { baseName, formatBytes, MOD, uid } from '../lib/util';
-import { Button, ColorButton, Field, Modal, Segmented, Slider, Toggle } from './ui';
+import { batesObjects, batesRange, PAGE_NUMBERS, pageNumberObjects, saveBates, savedBates, WATERMARK, watermarkObjects } from '../lib/pagemarks';
+import { baseName, formatBytes, MOD } from '../lib/util';
+import { Button, Field, Modal, Segmented, Toggle } from './ui';
+import { BatesFields, PageNumberFields, PasswordFields, WatermarkFields } from './PageMarks';
 import { SignatureDialog } from './SignatureDialog';
 import { FieldDialog } from './FieldDialog';
 import { CertSignDialog, SignaturesDialog } from './CertSign';
@@ -24,6 +24,7 @@ import { CreatePdfDialog } from './CreatePdf';
 import { LinkDialog } from './LinkDialog';
 import { CropDialog } from './CropDialog';
 import { SplitDialog } from './SplitDialog';
+import { BatchDialog } from './Batch';
 import { parseRange } from '../lib/pageranges';
 
 const close = () => actions.set({ dialog: null });
@@ -41,6 +42,10 @@ export function DialogHost() {
       return <WatermarkDialog />;
     case 'pageNumbers':
       return <PageNumbersDialog />;
+    case 'bates':
+      return <BatesDialog />;
+    case 'batch':
+      return <BatchDialog />;
     case 'properties':
       return <PropertiesDialog />;
     case 'save':
@@ -116,54 +121,19 @@ function ScopePicker({ scope, setScope, range, setRange }: { scope: Scope; setSc
   );
 }
 
-function textObj(page: PageItem, patch: Partial<TextObj>): TextObj {
-  return {
-    id: uid(),
-    page: page.id,
-    created: Date.now(),
-    author: actions.get().userName,
-    opacity: 1,
-    type: 'text',
-    x: 0,
-    y: 0,
-    text: '',
-    font: 'sans',
-    size: 12,
-    bold: false,
-    italic: false,
-    color: '#1a1a1a',
-    ...patch,
-  };
-}
-
 /* ------------------------------------------------------------------ */
 /* Watermark                                                            */
 /* ------------------------------------------------------------------ */
 
 function WatermarkDialog() {
-  const [text, setText] = useState('CONFIDENTIAL');
-  const [size, setSize] = useState(64);
-  const [color, setColor] = useState('#868e96');
-  const [opacity, setOpacity] = useState(0.3);
-  const [angle, setAngle] = useState<'-45' | '0' | '45'>('-45');
-  const [font, setFont] = useState<FontFamily>('sans');
-  const [bold, setBold] = useState(true);
+  const [opts, setOpts] = useState(WATERMARK);
   const [scope, setScope] = useState<Scope>('all');
   const [range, setRange] = useState('');
-  useFontsVersion();
-  useEffect(() => {
-    void loadFontsFor([{ text, font, bold, italic: false }]);
-  }, [text, font, bold]);
 
   const apply = async () => {
     await allMeasured();
-    const pages = scopePages(scope, range);
-    if (!text.trim() || !pages.length) return;
-    await loadFontsFor([{ text, font, bold, italic: false }]);
-    const objs: Obj[] = pages.map((p) => {
-      const box = measureText({ text, font, size, bold, italic: false });
-      return textObj(p, { text, font, size, bold, color, opacity, rotate: Number(angle), x: (p.w - box.w) / 2, y: (p.h - box.h) / 2 });
-    });
+    const objs = await watermarkObjects(scopePages(scope, range), opts, actions.get().userName);
+    if (!objs.length) return;
     commit((s) => ({ objects: [...s.objects, ...objs] }));
     close();
   };
@@ -183,51 +153,7 @@ function WatermarkDialog() {
         </>
       }
     >
-      <div className="wm-preview">
-        <span
-          style={{
-            fontFamily: fontStack({ font, bold, italic: false }),
-            fontWeight: bold ? 700 : 400,
-            color,
-            opacity,
-            transform: `rotate(${angle}deg)`,
-            fontSize: Math.min(34, size * 0.45),
-          }}
-        >
-          {text || ' '}
-        </span>
-      </div>
-      <Field label="Text">
-        <input className="input" value={text} onChange={(e) => setText(e.target.value)} autoFocus />
-      </Field>
-      <div className="row">
-        <Field label="Font">
-          <select className="select" value={font} onChange={(e) => setFont(e.target.value as FontFamily)}>
-            {(Object.keys(FONT_LABEL) as FontFamily[]).map((f) => (
-              <option key={f} value={f}>
-                {FONT_LABEL[f]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Color">
-          <ColorButton tip="Color" kind="text" value={color} onChange={(c) => c && setColor(c)} />
-        </Field>
-        <Field label="Angle">
-          <Segmented
-            value={angle}
-            onChange={setAngle}
-            options={[
-              { value: '-45', label: '⟋' },
-              { value: '0', label: '—' },
-              { value: '45', label: '⟍' },
-            ]}
-          />
-        </Field>
-      </div>
-      <Slider label="Size" value={size} min={12} max={160} onChange={setSize} format={(v) => `${v}pt`} />
-      <Slider label="Opacity" value={Math.round(opacity * 100)} min={5} max={100} step={5} onChange={(v) => setOpacity(v / 100)} format={(v) => `${v}%`} />
-      <Toggle checked={bold} onChange={setBold} label="Bold" />
+      <WatermarkFields value={opts} onChange={setOpts} />
       <ScopePicker scope={scope} setScope={setScope} range={range} setRange={setRange} />
     </Modal>
   );
@@ -237,46 +163,16 @@ function WatermarkDialog() {
 /* Page numbers, headers and footers                                     */
 /* ------------------------------------------------------------------ */
 
-const POSITIONS = ['tl', 'tc', 'tr', 'bl', 'bc', 'br'] as const;
-type Pos = (typeof POSITIONS)[number];
-
-const FORMATS = ['{n}', 'Page {n}', 'Page {n} of {total}', '{n} / {total}', '- {n} -'];
-
 function PageNumbersDialog() {
   const fileName = useStore((s) => s.fileName);
-  const [pos, setPos] = useState<Pos>('bc');
-  const [format, setFormat] = useState('Page {n} of {total}');
-  const [start, setStart] = useState(1);
-  const [size, setSize] = useState(10);
-  const [margin, setMargin] = useState(30);
-  const [color, setColor] = useState('#495057');
-  const [skipFirst, setSkipFirst] = useState(false);
+  const [opts, setOpts] = useState(PAGE_NUMBERS);
   const [scope, setScope] = useState<Scope>('all');
   const [range, setRange] = useState('');
 
-  const render = (n: number, total: number) =>
-    format
-      .replace(/\{n\}/g, String(n))
-      .replace(/\{total\}/g, String(total))
-      .replace(/\{date\}/g, new Date().toLocaleDateString())
-      .replace(/\{file\}/g, baseName(fileName));
-
   const apply = async () => {
     await allMeasured();
-    let pages = scopePages(scope, range);
-    if (skipFirst) pages = pages.filter((p) => p !== actions.get().pages[0]);
-    if (!pages.length || !format.trim()) return;
-    const all = actions.get().pages;
-    const total = all.length + start - 1;
-    await loadFontsFor(pages.map((p) => ({ text: render(all.indexOf(p) + start, total), font: 'sans' as const, bold: false, italic: false })));
-    const objs = pages.map((p) => {
-      const n = all.indexOf(p) + start;
-      const text = render(n, total);
-      const box = measureText({ text, font: 'sans', size, bold: false, italic: false });
-      const x = pos[1] === 'l' ? margin : pos[1] === 'r' ? p.w - margin - box.w : (p.w - box.w) / 2;
-      const y = pos[0] === 't' ? margin - box.h / 2 : p.h - margin - box.h / 2;
-      return textObj(p, { text, size, color, x, y });
-    });
+    const objs = await pageNumberObjects(actions.get().pages, scopePages(scope, range), opts, fileName, actions.get().userName);
+    if (!objs.length) return;
     commit((s) => ({ objects: [...s.objects, ...objs] }));
     close();
   };
@@ -296,39 +192,54 @@ function PageNumbersDialog() {
         </>
       }
     >
-      <div className="pn-layout">
-        <div className="pn-page" aria-label="Position">
-          {POSITIONS.map((p) => (
-            <button key={p} type="button" className={`pn-slot pn-${p} ${pos === p ? 'sel' : ''}`} onClick={() => setPos(p)} aria-label={p}>
-              {pos === p ? render(start, 12).slice(0, 14) : ''}
-            </button>
-          ))}
-        </div>
-        <div className="pn-fields">
-          <Field label="Text" hint="Tokens: {n} page, {total} pages, {date}, {file}">
-            <input className="input" value={format} onChange={(e) => setFormat(e.target.value)} list="pn-formats" />
-            <datalist id="pn-formats">
-              {FORMATS.map((f) => (
-                <option key={f} value={f} />
-              ))}
-            </datalist>
-          </Field>
-          <div className="row">
-            <Field label="Start at">
-              <input className="input" type="number" min={0} value={start} onChange={(e) => setStart(Number(e.target.value) || 0)} />
-            </Field>
-            <Field label="Size">
-              <input className="input" type="number" min={5} max={72} value={size} onChange={(e) => setSize(Number(e.target.value) || 10)} />
-            </Field>
-            <Field label="Color">
-              <ColorButton tip="Color" kind="text" value={color} onChange={(c) => c && setColor(c)} />
-            </Field>
-          </div>
-          <Slider label="Margin" value={margin} min={10} max={90} onChange={setMargin} format={(v) => `${v}pt`} />
-        </div>
-      </div>
+      <PageNumberFields value={opts} onChange={setOpts} fileName={fileName} />
       <ScopePicker scope={scope} setScope={setScope} range={range} setRange={setRange} />
-      <Toggle checked={skipFirst} onChange={setSkipFirst} label="Skip the first page (cover)" />
+      <Toggle checked={opts.skipFirst} onChange={(skipFirst) => setOpts({ ...opts, skipFirst })} label="Skip the first page (cover)" />
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Bates numbering                                                      */
+/* ------------------------------------------------------------------ */
+
+function BatesDialog() {
+  const count = useStore((s) => s.pages.length);
+  const current = useStore((s) => s.currentPage);
+  const [opts, setOpts] = useState(savedBates);
+  const [scope, setScope] = useState<Scope>('all');
+  const [range, setRange] = useState('');
+  const pages = scope === 'all' ? count : scope === 'current' ? Number(current < count) : parseRange(range, count).length;
+
+  const apply = async () => {
+    await allMeasured();
+    const objs = await batesObjects(scopePages(scope, range), opts, opts.start, actions.get().userName);
+    if (!objs.length) return;
+    commit((s) => ({ objects: [...s.objects, ...objs] }));
+    // The next document continues where this one ended.
+    saveBates(opts, opts.start + objs.length);
+    close();
+  };
+
+  return (
+    <Modal
+      title="Bates numbering"
+      onClose={close}
+      width={500}
+      footer={
+        <>
+          <span className="muted small">{pages > 0 && batesRange(opts, opts.start, pages)}</span>
+          <span className="spacer" />
+          <Button onClick={close}>Cancel</Button>
+          <Button variant="primary" onClick={apply} disabled={!pages}>
+            Add numbers
+          </Button>
+        </>
+      }
+    >
+      <BatesFields value={opts} onChange={setOpts} />
+      <ScopePicker scope={scope} setScope={setScope} range={range} setRange={setRange} />
+      <p className="muted small">Every page gets the next number, and the next document you number continues from there. To number many files in one go, use Batch actions.</p>
     </Modal>
   );
 }
@@ -447,9 +358,7 @@ function SaveDialog({ reduce: reduceFirst }: { reduce: boolean }) {
   });
   const [protect, setProtect] = useState(false);
   const [pw, setPw] = useState('');
-  const [pw2, setPw2] = useState('');
-  const mismatch = protect && pw2.length > 0 && pw !== pw2;
-  const valid = !protect || (pw.length >= 4 && pw === pw2);
+  const valid = !protect || pw.length >= 4;
 
   const chosen = REDUCE_PRESETS.find((p) => p.id === preset)!;
   const go = () => {
@@ -500,16 +409,7 @@ function SaveDialog({ reduce: reduceFirst }: { reduce: boolean }) {
         </div>
       )}
       <Toggle checked={protect} onChange={setProtect} label="Require a password to open" />
-      {protect && (
-        <div className="row">
-          <Field label="Password" hint={pw && pw.length < 4 ? 'At least 4 characters' : undefined}>
-            <input className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
-          </Field>
-          <Field label="Confirm" hint={mismatch ? "Passwords don't match" : undefined}>
-            <input className="input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
-          </Field>
-        </div>
-      )}
+      {protect && <PasswordFields onChange={setPw} />}
       {protect && <p className="muted small">Encrypted with AES-256. Without the password the file can't be opened, so keep it somewhere safe.</p>}
     </Modal>
   );

@@ -16,7 +16,7 @@ import { extOf, OFFICE_NAME, officeApp, PAPER, sourceKind, type PageSize, type S
 const { set } = actions;
 
 /** A file's name without its extension, for the PDF made from it. */
-const stem = (name: string) => name.replace(/\.[^./\\]+$/, '') || name;
+export const stem = (name: string) => name.replace(/\.[^./\\]+$/, '') || name;
 
 export interface CreateOptions {
   size: PageSize;
@@ -122,15 +122,24 @@ function defaultPaper(): [number, number] {
 
 const errorText = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error:\s*/, '');
 
+export interface Unconverted {
+  name: string;
+  error: string;
+}
+
 /**
  * Converts the files, in order, into PDF parts: consecutive images and text
  * share one generated PDF; PDFs and Office output are parts of their own.
  */
-async function convert(files: File[], opts: CreateOptions): Promise<{ parts: Picked[]; failed: string[] }> {
+export async function convertFiles(
+  files: File[],
+  opts: Omit<CreateOptions, 'ocr'>,
+  onProgress: (text: string) => void = (busy) => set({ busy }),
+): Promise<{ parts: Picked[]; failed: Unconverted[] }> {
   const st = await officeAvailability();
   const planned = plan(files, st);
   const parts: Picked[] = [];
-  const failed: string[] = [];
+  const failed: Unconverted[] = [];
   let doc: PDFDocument | null = null;
   let docName = '';
   const paper = opts.size === 'fit' ? defaultPaper() : PAPER[opts.size];
@@ -155,7 +164,7 @@ async function convert(files: File[], opts: CreateOptions): Promise<{ parts: Pic
   for (const [k, p] of planned.entries()) {
     const step = planned.length > 1 ? ` (${k + 1} of ${planned.length})` : '';
     if (p.error) {
-      failed.push(`${p.file.name}: ${p.error}`);
+      failed.push({ name: p.file.name, error: p.error });
       continue;
     }
     try {
@@ -165,7 +174,7 @@ async function convert(files: File[], opts: CreateOptions): Promise<{ parts: Pic
           parts.push({ file: p.file, handle: null });
           break;
         case 'image': {
-          set({ busy: `Adding ${p.file.name}${step}…` });
+          onProgress(`Adding ${p.file.name}${step}…`);
           const d = await generated(p.file.name);
           const { addImagePages } = await import('./imagepdf');
           await addImagePages(d, p.file, opts);
@@ -173,7 +182,7 @@ async function convert(files: File[], opts: CreateOptions): Promise<{ parts: Pic
         }
         case 'text':
         case 'markdown': {
-          set({ busy: `Laying out ${p.file.name}${step}…` });
+          onProgress(`Laying out ${p.file.name}${step}…`);
           const d = await generated(p.file.name);
           const { addTextPages, readText } = await import('./textpdf');
           await addTextPages(d, await readText(p.file), { markdown: p.kind === 'markdown', paper });
@@ -181,7 +190,7 @@ async function convert(files: File[], opts: CreateOptions): Promise<{ parts: Pic
         }
         case 'office': {
           await flush();
-          set({ busy: `Converting ${p.file.name} with ${p.by}${step}…` });
+          onProgress(`Converting ${p.file.name} with ${p.by}${step}…`);
           const bytes = await officeConvert(p.file);
           parts.push({ file: new File([bytes as BlobPart], `${stem(p.file.name)}.pdf`, { type: 'application/pdf' }), handle: null });
           break;
@@ -189,25 +198,25 @@ async function convert(files: File[], opts: CreateOptions): Promise<{ parts: Pic
       }
     } catch (e) {
       console.error(e);
-      failed.push(`${p.file.name}: ${errorText(e)}`);
+      failed.push({ name: p.file.name, error: errorText(e) });
     }
   }
   await flush();
   return { parts, failed };
 }
 
-function reportFailures(failed: string[], made: boolean) {
+function reportFailures(failed: Unconverted[], made: boolean) {
   if (!failed.length) return;
   const lead = made ? (failed.length === 1 ? 'One file was left out. ' : `${failed.length} files were left out. `) : '';
-  toast(lead + failed.join(' · '), 'error');
+  toast(lead + failed.map((f) => `${f.name}: ${f.error}`).join(' · '), 'error');
 }
 
 /** Creates the new document in its own tab. Returns the tab's id. */
 export async function createPdf(files: File[], opts: CreateOptions): Promise<string | null> {
   set({ busy: 'Creating PDF…' });
-  let result: Awaited<ReturnType<typeof convert>>;
+  let result: Awaited<ReturnType<typeof convertFiles>>;
   try {
-    result = await convert(files, opts);
+    result = await convertFiles(files, opts);
   } finally {
     set({ busy: null });
   }
@@ -230,9 +239,9 @@ export async function createPdf(files: File[], opts: CreateOptions): Promise<str
 /** Converts non-PDF files and inserts their pages at `at` in the open document. */
 export async function insertConverted(files: File[], at: number) {
   set({ busy: 'Converting…' });
-  let result: Awaited<ReturnType<typeof convert>>;
+  let result: Awaited<ReturnType<typeof convertFiles>>;
   try {
-    result = await convert(files, DEFAULT_OPTIONS);
+    result = await convertFiles(files, DEFAULT_OPTIONS);
   } finally {
     set({ busy: null });
   }

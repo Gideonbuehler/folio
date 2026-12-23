@@ -43,10 +43,13 @@ import {
   FileInput,
   Crop,
   Scissors,
+  Layers,
+  ListOrdered,
 } from 'lucide-react';
 import { actions, insertBlankPage, redo, setTheme, setTool, setZoom, undo, useStore, zoomStep, ZOOM_STEPS } from '../store';
 import { closeDoc, combinePdfs, createPdfFromFiles, extractPages, insertPdfPages, newBlankDocument, openPdf, openRecent, printDocument, saveDocument } from '../lib/commands';
 import { compareWith } from '../lib/compare';
+import { openBatch } from '../lib/batch/job';
 import { startCertSign } from '../lib/certflow';
 import { openPrepare } from '../lib/prepare';
 import { clearRecent, useRecent, visibleRecent } from '../lib/recent';
@@ -125,6 +128,9 @@ export function Header() {
       { label: 'Signatures…', icon: <ShieldCheck size={I} />, onClick: () => set({ dialog: { kind: 'signatures' } }) },
       { label: 'Watermark…', icon: <Stamp size={I} />, onClick: () => set({ dialog: { kind: 'watermark' } }) },
       { label: 'Page numbers & header/footer…', icon: <Hash size={I} />, onClick: () => set({ dialog: { kind: 'pageNumbers' } }) },
+      { label: 'Bates numbering…', icon: <ListOrdered size={I} />, onClick: () => set({ dialog: { kind: 'bates' } }) },
+      { separator: true },
+      { label: 'Batch actions…', icon: <Layers size={I} />, onClick: () => openBatch() },
       { separator: true },
       { label: 'Keyboard shortcuts', icon: <Keyboard size={I} />, shortcut: '?', onClick: () => set({ dialog: { kind: 'shortcuts' } }) },
     ];

@@ -8,7 +8,8 @@ import { readFileBytes, uid } from './lib/util';
 import { forgetLiveSources } from './lib/live';
 import { isPathRef, type FileRef, type Picked } from './lib/files';
 import { ocrKey, type OcrPage } from './lib/ocrModel';
-import { envelopeFromInfo, type Envelope } from './lib/envelope';
+import type { Envelope } from './lib/envelope';
+import { assemble } from './lib/assemble';
 
 interface Snapshot {
   pages: PageItem[];
@@ -514,22 +515,9 @@ export async function openDocuments(picked: Picked[]): Promise<string | null> {
   try {
     const loaded = [];
     for (const p of pdfs) loaded.push(await loadFile(p.file));
-    const docs: Record<string, SourceDoc> = {};
-    for (const l of loaded) docs[l.doc.id] = l.doc;
     const first = loaded[0].doc;
-    const info = (await first.pdf.getMetadata().catch(() => null))?.info as Record<string, unknown> | undefined;
-    const str = (v: unknown) => (typeof v === 'string' ? v : '');
     const id = openTab({
-      docs,
-      pages: loaded.flatMap((l) => l.pages),
-      meta: {
-        title: str(info?.Title),
-        author: str(info?.Author),
-        subject: str(info?.Subject),
-        keywords: str(info?.Keywords),
-      },
-      // A signature request belongs to its one file; combining files starts over.
-      envelope: pdfs.length === 1 ? envelopeFromInfo(info) : null,
+      ...(await assemble(loaded)),
       fileName: pdfs.length > 1 ? 'Combined.pdf' : first.name,
       fileHandle: pdfs.length === 1 ? pdfs[0].handle : null,
       dirty: pdfs.length > 1,

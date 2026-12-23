@@ -125,7 +125,7 @@ function stopEngine() {
 /* Recognizing pages                                                   */
 /* ------------------------------------------------------------------ */
 
-async function recognizePage(worker: Tesseract.Worker, langs: string, doc: SourceDoc, item: PageItem): Promise<OcrPage> {
+async function recognizePage(worker: Tesseract.Worker, langs: string, doc: SourceDoc, item: PageItem, over: () => boolean): Promise<OcrPage> {
   const pdfPage = await doc.pdf.getPage(item.index + 1);
   const unit = pdfPage.getViewport({ scale: 1 });
   let scale = OCR_DPI / 72;
@@ -142,10 +142,86 @@ async function recognizePage(worker: Tesseract.Worker, langs: string, doc: Sourc
   } finally {
     canvas.width = canvas.height = 0;
   }
+  // Cancelled while the page was drawn: the engine is gone.
+  if (over()) throw new Error('cancelled');
   const { data } = await worker.recognize(image, {}, { blocks: true, text: false });
   // Text the page already has is kept as it is, not recognized a second time.
   const existing = buildLines(await getText(doc, item.index), item);
   return fromEngine(data.blocks as unknown as EngineBlock[], scale, unit.transform as Matrix, langs, existing);
+}
+
+/**
+ * Recognizes these pages one after another. `stopped` rejects to give up in
+ * the middle of a page; `at` is told the page being read and how far it is.
+ */
+async function recognizeEach(
+  todo: PageItem[],
+  docOf: (page: PageItem) => SourceDoc | undefined,
+  stopped: Promise<never>,
+  at: (index: number, progress: number) => void,
+  add: (page: PageItem, result: OcrPage) => void,
+) {
+  const { worker, langs } = await Promise.race([getEngine(), stopped]);
+  let over = false;
+  try {
+    for (const [i, page] of todo.entries()) {
+      let shown = -1;
+      onProgress = (p) => {
+        // Re-render at most every whole percent.
+        const pct = Math.floor(p * 100);
+        if (pct !== shown) {
+          shown = pct;
+          at(i, p);
+        }
+      };
+      at(i, 0);
+      const doc = docOf(page);
+      if (!doc) continue; // closed in the meantime
+      add(page, await Promise.race([recognizePage(worker, langs, doc, page, () => over), stopped]));
+    }
+  } finally {
+    over = true;
+    onProgress = null;
+  }
+}
+
+/**
+ * Recognizes the scanned pages among `pages` without involving the open
+ * document, for batch runs. `stopped` rejects to cancel. Returns the
+ * results by source page (see ocrKey); empty when nothing is a scan.
+ */
+export async function recognizeScans(
+  docs: Record<string, SourceDoc>,
+  pages: PageItem[],
+  stopped: Promise<never>,
+  onPage: (done: number, total: number, progress: number) => void,
+): Promise<Record<string, OcrPage>> {
+  // The engine reads one page at a time; a recognition running in the editor goes first.
+  while (useOcr.getState().job) {
+    let off = () => {};
+    const free = new Promise<void>((ok) => (off = useOcr.subscribe((s) => !s.job && ok())));
+    await Promise.race([free, stopped]).finally(off);
+  }
+  const todo: PageItem[] = [];
+  for (const page of pages) if (await Promise.race([isScanned(docs[page.src], page), stopped])) todo.push(page);
+  const out: Record<string, OcrPage> = {};
+  if (!todo.length) return out;
+  try {
+    await recognizeEach(
+      todo,
+      (page) => docs[page.src],
+      stopped,
+      (i, p) => onPage(i, todo.length, p),
+      (page, result) => (out[ocrKey(page)] = result),
+    );
+  } catch (e) {
+    // Cancelled or broken: either way, this engine isn't used again.
+    stopEngine();
+    throw e;
+  } finally {
+    if (engine) idle = setTimeout(stopEngine, IDLE_MS);
+  }
+  return out;
 }
 
 class Cancelled extends Error {}
@@ -198,24 +274,13 @@ export async function recognizeText(pageIds?: string[]) {
       return;
     }
     setJob({ pages: todo.map((p) => p.id), phase: 'starting' });
-    const { worker, langs } = await Promise.race([getEngine(), stopped]);
-    let shown = -1;
-    onProgress = (p) => {
-      // Re-render at most every whole percent.
-      const pct = Math.floor(p * 100);
-      if (pct !== shown) {
-        shown = pct;
-        setJob({ progress: p });
-      }
-    };
-    for (const [i, p] of todo.entries()) {
-      shown = -1;
-      setJob({ done: i, progress: 0, phase: 'recognizing' });
-      const doc = get().docs[p.src];
-      if (!doc) continue; // closed in the meantime
-      const page = await Promise.race([recognizePage(worker, langs, doc, p), stopped]);
-      results.push({ key: ocrKey(p), src: p.src, page });
-    }
+    await recognizeEach(
+      todo,
+      (page) => get().docs[page.src],
+      stopped,
+      (done, progress) => setJob({ done, progress, phase: 'recognizing' }),
+      (p, page) => results.push({ key: ocrKey(p), src: p.src, page }),
+    );
   } catch (e) {
     if (!(e instanceof Cancelled)) {
       console.error(e);
@@ -223,7 +288,6 @@ export async function recognizeText(pageIds?: string[]) {
       stopEngine();
     }
   } finally {
-    onProgress = null;
     cancelJob = null;
     useOcr.setState({ job: null });
     if (engine) idle = setTimeout(stopEngine, IDLE_MS);

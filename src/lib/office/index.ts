@@ -7,6 +7,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { DocMeta } from '../../types';
 import { docParams, pdfjs } from '../pdfjs';
+import { nextTask } from '../util';
 import { canvasBytes, extractPage } from './extract';
 import { bodySize, layoutPage, markHeadings, type PageModel } from './layout';
 import type { SlideImage } from './pptx';
@@ -35,16 +36,6 @@ export class ConversionCancelled extends Error {
   }
 }
 
-/** Lets the page update between pages. Unlike a timer, a message isn't slowed to one a second while the window is minimized. */
-const nextFrame = () =>
-  new Promise<void>((r) => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => {
-      port1.close();
-      r();
-    };
-    port2.postMessage(null);
-  });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 async function readPages(pdf: PDFDocumentProxy, opts: ConvertOptions): Promise<PageModel[]> {
@@ -56,7 +47,7 @@ async function readPages(pdf: PDFDocumentProxy, opts: ConvertOptions): Promise<P
     const raw = await extractPage(page, { pictures: opts.format === 'docx', reflow: opts.format !== 'pptx' });
     pages.push(layoutPage(raw));
     page.cleanup();
-    await nextFrame();
+    await nextTask();
   }
   markHeadings(pages);
   return pages;
@@ -116,7 +107,7 @@ async function textlessPages(bytes: Uint8Array, opts: ConvertOptions): Promise<(
       out.push(encodeCanvas(canvas));
       canvas.width = canvas.height = 0;
       page.cleanup();
-      await nextFrame();
+      await nextTask();
     }
   } finally {
     void pdf.loadingTask.destroy();
