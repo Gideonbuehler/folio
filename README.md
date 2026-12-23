@@ -32,6 +32,8 @@ To uninstall, use Settings > Apps > Installed apps.
   keeps its font, size, color and line spacing and reflows within its column.
   Move, resize or delete the images already on the page. The page's real
   content is changed, not covered with a patch.
+- **Find and replace.** Change one match or all of them, set in the original
+  font and reflowed, not painted over.
 - **Annotate.** Highlight, underline, strike through, add sticky notes and
   comments, saved as standard PDF annotations any reader shows.
 - **Draw and add.** Pen, rectangles, ellipses, lines, arrows, text boxes,
@@ -66,6 +68,9 @@ To uninstall, use Settings > Apps > Installed apps.
   order you choose, and scans can have their text recognized straight away.
 - **Organize pages.** Reorder, rotate, duplicate, insert, extract and delete
   pages, and combine several PDFs into one.
+- **Crop and split.** Crop pages by hand or trim white margins, and split a
+  document by page count, ranges, bookmarks or file size.
+- **Links and bookmarks.** Add, move, change and remove links and bookmarks.
 - **Reduce file size.** Shrink oversized images and drop duplicate and unneeded
   data.
 - **Protect and finish.** Password protection (AES-256), watermarks, page
