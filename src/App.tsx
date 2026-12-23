@@ -22,7 +22,7 @@ import {
   zoomStep,
 } from './store';
 import { moveObj } from './lib/geometry';
-import { closeDoc, openFiles, openPaths, openPdf, pickAndInsertImage, printDocument, saveDocument } from './lib/commands';
+import { closeDoc, openFiles, openPaths, openPdf, pickAndInsertImage, printDocument, saveDocument, useBusyCancel } from './lib/commands';
 import { guardClose, isDesktop, onOpenFiles, setWindowTitle, startupFiles } from './lib/native';
 import { endSession, startRecovery } from './lib/recovery';
 import { startRecent } from './lib/recent';
@@ -492,22 +492,30 @@ function Toasts() {
 
 function Busy() {
   const busy = useStore((s) => s.busy);
+  const cancel = useBusyCancel((s) => s.cancel);
   const [show, setShow] = useState(false);
+  const on = !!busy;
   useEffect(() => {
-    if (!busy) {
+    if (!on) {
       setShow(false);
       return;
     }
     // Avoid flashing the overlay for quick operations.
     const t = setTimeout(() => setShow(true), 180);
     return () => clearTimeout(t);
-  }, [busy]);
+    // Only starting and stopping counts: a job that updates its text often would never show.
+  }, [on]);
   if (!busy || !show) return busy ? <div className="busy-shield" /> : null;
   return (
     <div className="busy">
       <div className="busy-card">
         <Loader2 size={20} className="spin" />
         <span>{busy}</span>
+        {cancel && (
+          <button type="button" className="btn btn-ghost busy-cancel" onClick={cancel}>
+            Cancel
+          </button>
+        )}
       </div>
     </div>
   );

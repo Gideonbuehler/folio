@@ -51,6 +51,9 @@ To uninstall, use Settings > Apps > Installed apps.
   matches the background.
 - **Recognize text (OCR).** Make scanned pages searchable, selectable and
   editable, with recognition running on your computer.
+- **Export to Word, Excel and PowerPoint.** Turn a PDF into an editable Word
+  document (paragraphs, headings, lists, columns, tables, pictures and charts),
+  its tables into Excel sheets with real numbers, or its pages into slides.
 - **Compare.** See two versions side by side or overlaid, with changed words
   and visual differences highlighted.
 - **Create PDFs from other files.** File > Create PDF from files, or drop them

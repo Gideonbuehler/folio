@@ -1,4 +1,5 @@
 import { zipSync } from 'fflate';
+import { create } from 'zustand';
 import { actions, closeTab, findTab, insertDocuments, openDocuments, patchTab, switchTab, tabState, toast } from '../store';
 import { download, pickFiles, saveBytes, type FileRef, type Picked } from './files';
 import { pdfjs } from './pdfjs';
@@ -10,6 +11,7 @@ import { removeRecent, type RecentFile } from './recent';
 import type { ExportOptions } from './export';
 import { isPdfFile } from './sources';
 import { startCreate } from './create';
+import type { OfficeFormat } from './office';
 
 const { get, set } = actions;
 
@@ -327,6 +329,60 @@ export async function exportImages(opts: { format: 'png' | 'jpeg'; dpi: number; 
   } catch (e) {
     toast(`Export failed: ${(e as Error).message}`, 'error');
   } finally {
+    set({ busy: null });
+  }
+}
+
+/** A way to stop the long job the busy card is showing (Office export), if it has one. */
+export const useBusyCancel = create<{ cancel: (() => void) | null }>(() => ({ cancel: null }));
+
+const OFFICE_NAME: Record<OfficeFormat, string> = { docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint' };
+
+/**
+ * Exports the document as saving would write it (Edit-mode changes, added
+ * objects and filled forms included) to Word, Excel or PowerPoint. With
+ * `recognize`, text on scanned pages is recognized first so it exports as text.
+ */
+export async function exportOffice(opts: { format: OfficeFormat; pageIds?: string[]; recognize?: boolean }) {
+  if (!get().pages.length || get().busy) return;
+  if (get().editing) set({ editing: null });
+  if (opts.recognize) {
+    const { recognizeText } = await import('./ocr');
+    await recognizeText(opts.pageIds);
+  }
+  const stem = baseName(get().fileName) || 'Document';
+  let cancelled = false;
+  useBusyCancel.setState({
+    cancel: () => {
+      cancelled = true;
+      set({ busy: 'Stopping…' });
+    },
+  });
+  set({ busy: 'Preparing the document…' });
+  try {
+    const res = await build({ pageIds: opts.pageIds, flattenForms: true });
+    if (cancelled) throw new Error('cancelled');
+    const { convertPdf } = await import('./office');
+    const out = await convertPdf(res.bytes, {
+      format: opts.format,
+      meta: get().meta,
+      onProgress: (t) => !cancelled && set({ busy: t }),
+      cancelled: () => cancelled,
+    });
+    useBusyCancel.setState({ cancel: null });
+    set({ busy: null });
+    if (await download(out.blob, `${stem}.${opts.format}`)) {
+      toast(`Exported to ${OFFICE_NAME[opts.format]}`, 'success');
+      for (const n of out.notes) toast(n, 'info');
+    }
+  } catch (e) {
+    if (cancelled) toast('Export cancelled', 'info');
+    else {
+      console.error(e);
+      toast(`Export failed: ${(e as Error).message}`, 'error');
+    }
+  } finally {
+    useBusyCancel.setState({ cancel: null });
     set({ busy: null });
   }
 }

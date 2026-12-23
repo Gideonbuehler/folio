@@ -56,7 +56,7 @@ import { dataRead, dataRemove, dataWrite, isDesktop } from './native';
 import { loadSource } from './pdfjs';
 import { saveBytes } from './files';
 import { baseName } from './util';
-import { pageToDisplay, displaySize } from './geometry';
+import { pageFrame, pageToDisplay } from './geometry';
 import { useServices, type SendVia } from './services';
 import { cancelRemote, createRemote, finalRemote, getRemote, remindRemote, remoteCopy, type RemoteAudit } from './foliosign';
 import { documensoRemind, documensoSigned, documensoStatus, sendDocumenso, type DocumensoField } from './documenso';
@@ -340,16 +340,17 @@ async function documensoFields(env: Envelope): Promise<DocumensoField[]> {
     const page = s.pages[pageIndex];
     const a = pageToDisplay(page, 1, { x: rect.x, y: rect.y });
     const b = pageToDisplay(page, 1, { x: rect.x + rect.w, y: rect.y + rect.h });
-    const size = displaySize(page, 1);
+    // A cropped page is measured from its crop, which is what signers see.
+    const frame = pageFrame(page, 1);
     out.push({
       signer,
       role,
       required,
       page: pageIndex + 1,
-      x: (Math.min(a.x, b.x) / size.w) * 100,
-      y: (Math.min(a.y, b.y) / size.h) * 100,
-      w: (Math.abs(b.x - a.x) / size.w) * 100,
-      h: (Math.abs(b.y - a.y) / size.h) * 100,
+      x: ((Math.min(a.x, b.x) - frame.dx) / frame.w) * 100,
+      y: ((Math.min(a.y, b.y) - frame.dy) / frame.h) * 100,
+      w: (Math.abs(b.x - a.x) / frame.w) * 100,
+      h: (Math.abs(b.y - a.y) / frame.h) * 100,
     });
   };
   for (const o of s.objects) {

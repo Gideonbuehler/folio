@@ -608,6 +608,31 @@ export function imagePixels(page: PDFPageProxy, img: PageImage): string | null {
   return out.toDataURL('image/png');
 }
 
+/**
+ * A page image drawn upright, cropped to the part that's visible, at its
+ * native resolution but at most `maxScale` pixels per point. Waits for pdf.js
+ * to decode it; null when it can't be decoded. Used by Office export.
+ */
+export async function visibleImageCanvas(page: PDFPageProxy, img: PageImage, maxScale = 4): Promise<HTMLCanvasElement | null> {
+  const data = await decodedData(page, img, true);
+  const source = data ? toCanvas(data) : null;
+  if (!source || !data) return null;
+  const { width: w, height: h } = data;
+  const r = img.rect;
+  const v = img.visible;
+  const scale = Math.max(0.25, Math.min(maxScale, Math.max(w / r.w, h / r.h)));
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(v.w * scale));
+  out.height = Math.max(1, Math.round(v.h * scale));
+  const ctx = out.getContext('2d')!;
+  const m = mulM(img.unit, [scale, 0, 0, scale, -v.x * scale, -v.y * scale]);
+  ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+  ctx.scale(1 / w, -1 / h);
+  ctx.drawImage(source, 0, -h, w, h);
+  source.width = source.height = 0;
+  return out;
+}
+
 export function totalRotation(item: PageItem): Rotation {
   return ((item.baseRotate + item.rotation) % 360) as Rotation;
 }

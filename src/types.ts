@@ -304,6 +304,7 @@ export type Dialog =
   | { kind: 'password'; name: string; retry: boolean; resolve: (pw: string | null) => void }
   | { kind: 'exportImages' }
   | { kind: 'createPdf'; files: File[] }
+  | { kind: 'exportOffice'; format: 'docx' | 'xlsx' | 'pptx' }
   | { kind: 'field'; id: string }
   /** A link's target: an existing link object, or a new link area on a page. */
   | { kind: 'link'; id?: string; draft?: { page: string; rect: Rect } }

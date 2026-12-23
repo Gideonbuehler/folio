@@ -105,12 +105,12 @@ export async function saveBytes(
   return { handle: null, name };
 }
 
-/** Saves a generated file (images, ZIPs): a save dialog in the app, a download in the browser. */
-export async function download(blob: Blob, name: string) {
+/** Saves a generated file (images, ZIPs, Office documents): a save dialog in the app, a download in the browser. False if the dialog was cancelled. */
+export async function download(blob: Blob, name: string): Promise<boolean> {
   if (isDesktop) {
     const path = await chooseSavePath(name);
     if (path) await writePath(path, new Uint8Array(await blob.arrayBuffer()));
-    return;
+    return !!path;
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -120,4 +120,5 @@ export async function download(blob: Blob, name: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return true;
 }
