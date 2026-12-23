@@ -373,6 +373,7 @@ export async function buildPdf(input: ExportInput, opts: ExportOptions = {}): Pr
 
   opts.onProgress?.('Saving…');
   await out.flush();
+  detachStrayPages(out);
   collectGarbage(out);
   let reduced: ReduceStats | undefined;
   if (opts.reduce) {
@@ -1352,6 +1353,23 @@ async function writeOutline(out: PDFDocument, input: ExportInput, outPages: { it
 /* ------------------------------------------------------------------ */
 /* Garbage collection                                                   */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Copying a page also copies the page each of its annotations names as its own
+ * (/P), as a page outside the document. Left in, that second copy keeps the
+ * page as it was before any edit, with the text that was redacted from it.
+ */
+function detachStrayPages(doc: PDFDocument) {
+  const ctx = doc.context;
+  const real = new Set(doc.getPages().map((p) => p.ref.tag));
+  const P = PDFName.of('P');
+  for (const [, o] of ctx.enumerateIndirectObjects()) {
+    const p = o instanceof PDFDict ? o.get(P) : undefined;
+    if (!(p instanceof PDFRef) || real.has(p.tag)) continue;
+    const to = ctx.lookup(p);
+    if (to instanceof PDFDict && to.get(PDFName.of('Type'))?.toString() === '/Page') (o as PDFDict).delete(P);
+  }
+}
 
 /** Removes objects nothing references, e.g. leftovers pulled in by copying. */
 function collectGarbage(doc: PDFDocument) {

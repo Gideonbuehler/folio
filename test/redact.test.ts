@@ -4,8 +4,8 @@
  * redacted precisely are flattened instead.
  */
 import { describe, expect, it } from 'vitest';
-import { PDFDocument } from '@cantoo/pdf-lib';
-import { formWrapped, FORMS, opaqueForm, QUADRANTS, rotated, ROTATED, scanned, SCAN, wordReport, WORD } from './fixtures';
+import { PDFDict, PDFDocument, PDFName } from '@cantoo/pdf-lib';
+import { formWrapped, FORMS, opaqueForm, plain, QUADRANTS, rotated, ROTATED, scanned, SCAN, wordReport, WORD } from './fixtures';
 import { bytesContain, drawnPages, lineBox, near, open, pageImages, pageTexts, redaction, save, squash, textPositions, toPage, wordBox } from './helpers';
 import type { Rect } from '../src/types';
 import { analyzePage } from '../src/lib/content';
@@ -13,6 +13,27 @@ import { analyzePage } from '../src/lib/content';
 const utf16 = (s: string) => Buffer.from([0xfe, 0xff, ...[...s].flatMap((c) => [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255])]);
 
 describe('precise redaction of text', () => {
+  it('leaves no copy of the page behind through a comment or field elsewhere on it', async () => {
+    // Acrobat notes each annotation's page (/P); copying a page followed that to a second, unredacted copy.
+    const doc = await PDFDocument.load(await plain(2), { updateMetadata: false });
+    const page = doc.getPage(0);
+    const annot = (dict: Record<string, unknown>) => doc.context.register(doc.context.obj({ Type: 'Annot', P: page.ref, ...dict } as never));
+    const note = annot({ Subtype: 'Text', Rect: [500, 700, 520, 720] });
+    // This popup isn't in the page's own list, only its note's.
+    doc.context.lookup(note, PDFDict).set(PDFName.of('Popup'), annot({ Subtype: 'Popup', Rect: [500, 600, 600, 700], Parent: note }));
+    page.node.addAnnot(note);
+    const field = doc.getForm().createTextField('name');
+    field.addToPage(page, { x: 72, y: 500, width: 100, height: 20 });
+    const o = await open(await doc.save());
+    const res = await save(o, [redaction(o.pages[0], await lineBox(o, 0, 'Plain page 1'))]);
+    expect(await bytesContain(res.bytes, 'Plain page 1')).toBe(false);
+    expect(await bytesContain(res.bytes, 'Plain page 2')).toBe(true);
+    const out = await PDFDocument.load(res.bytes, { updateMetadata: false });
+    const pages = out.context.enumerateIndirectObjects().filter(([, v]) => v instanceof PDFDict && v.get(PDFName.of('Type'))?.toString() === '/Page');
+    expect(pages).toHaveLength(2);
+    expect(out.getForm().getTextField('name')).toBeTruthy();
+  });
+
   it('removes the glyphs under the mark from the file and keeps the rest of the line in place', async () => {
     const bytes = await wordReport();
     const o = await open(bytes);
