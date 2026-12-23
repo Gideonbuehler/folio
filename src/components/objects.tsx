@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { MessageSquareText } from 'lucide-react';
 import type { FieldObj, Obj, PageItem, TextObj } from '../types';
+import { shownAs } from '../lib/formlogic/format';
 import { arrowHead, cropRect, markupQuads, NOTE_SIZE, rotationMatrix } from '../lib/geometry';
 import { layoutText, LINE_HEIGHT, measureText, TEXT_PAD, useFontsVersion } from '../lib/fonts';
 import { fontStack } from '../lib/fontdb';
@@ -100,8 +101,8 @@ function FieldShape({ o }: { o: FieldObj }) {
   if (signer) return <RequestFieldShape o={o} color={signer.color} who={signer.name.trim() || signer.email || 'Signer'} />;
   const size = o.fontSize || Math.max(5, Math.min(12, (o.kind === 'multiline' ? 12 : o.h * 0.62)));
   const pad = 2;
-  const text = o.kind === 'dropdown' ? o.value || '' : o.kind === 'text' || o.kind === 'multiline' ? o.value || '' : '';
-  const label = o.kind === 'radio' ? `${o.name}: ${o.choice ?? ''}` : o.name;
+  const text = o.kind === 'dropdown' || o.kind === 'multiline' ? o.value || '' : o.kind === 'text' ? shownAs(o.format, o.value || '') : '';
+  const label = o.kind === 'radio' ? `${o.name}: ${o.choice ?? ''}` : o.calc ? `ƒ ${o.name}` : o.name;
   const small = Math.min(7, Math.max(4, o.h * 0.4));
   const round = o.kind === 'radio';
   const r = Math.min(o.w, o.h) / 2;

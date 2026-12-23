@@ -363,3 +363,9 @@ export function acceptValue(f: FieldFormat | undefined, text: string): string | 
   const p = parseInput(f, text);
   return 'raw' in p ? p.raw : null;
 }
+
+/** A default value as typed in the field's dialog, the way the field will show it. */
+export function shownAs(f: FieldFormat | undefined, text: string): string {
+  const p = f ? parseInput(f, text) : null;
+  return p && 'raw' in p ? showValue(f, p.raw) : text;
+}

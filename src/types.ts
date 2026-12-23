@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { SignRole } from './lib/envelope';
+import type { Calculation } from './lib/formlogic/calc';
 import type { FieldFormat } from './lib/formlogic/format';
 
 /** Affine matrix [a, b, c, d, e, f] in the PDF convention. */
@@ -199,6 +200,8 @@ export interface FieldObj extends Base {
   comb?: boolean;
   /** Text fields: what they accept and how they show it. */
   format?: FieldFormat;
+  /** Text fields worked out from other fields. */
+  calc?: Calculation;
   /** Signature requests: the signer who fills this field in, and what it's for. */
   signer?: string;
   role?: SignRole;

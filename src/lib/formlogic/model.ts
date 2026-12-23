@@ -5,6 +5,7 @@
  * formatted one into what the field shows.
  */
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { calcOrder, calculate, inputsOf, readCalc, type Program, type Values } from './calc';
 import { parseInput, showValue, type FieldFormat, type Parsed } from './format';
 import { readFormat, type FieldScripts } from './scripts';
 
@@ -24,6 +25,8 @@ export interface FormField {
   /** Dropdowns and lists: what can be chosen. */
   choices?: { value: string; label: string }[];
   format?: FieldFormat;
+  /** How it is worked out from other fields. */
+  calc?: Program;
   /** Triggers with scripts Folio doesn't follow. */
   foreign: string[];
 }
@@ -57,12 +60,21 @@ function scriptsOf(actions: FieldObject['actions']): { scripts: FieldScripts; mo
 export class FormModel {
   readonly fields = new Map<string, FormField>();
   readonly byWidget = new Map<string, FormField>();
+  /** Fields calculated by a script Folio doesn't run, or from themselves. */
+  readonly unfollowed: string[] = [];
+  /** Whether that was said already. */
+  warned = false;
+  /** Calculated fields, each after the ones it reads, with the fields that make it change. */
+  private readonly calculated: { f: FormField; reads: Set<string> }[] = [];
   private watchers = new Set<(changed: Set<string>) => void>();
 
   constructor(
     private readonly pdf: Pick<PDFDocumentProxy, 'annotationStorage'>,
     objects: Map<string, FieldObject[]>,
+    /** The document's calculation order: ids of the fields Acrobat calculates. Without one, every calculation counts. */
+    calcIds: string[] | null = null,
   ) {
+    const calcs = new Map<string, string[]>();
     for (const [name, all] of objects) {
       const list = all.filter((o) => TYPES[o.type]);
       if (!list.length) continue;
@@ -86,7 +98,30 @@ export class FormModel {
       if (first.items) f.choices = first.items.map((i) => ({ value: i.exportValue ?? i.displayValue ?? '', label: i.displayValue ?? i.exportValue ?? '' }));
       this.fields.set(name, f);
       for (const w of f.widgets) this.byWidget.set(w.id, f);
+      if (!scripts.C || (calcIds?.length && !all.some((o) => calcIds.includes(o.id)))) continue;
+      const calc = more.includes('C') ? null : readCalc(scripts.C);
+      if (calc && (type === 'text' || type === 'combo')) {
+        f.calc = calc;
+        calcs.set(name, inputsOf(calc));
+      } else {
+        if (!f.foreign.includes('C')) f.foreign.push('C');
+        this.unfollowed.push(name);
+      }
     }
+    const { order, circular } = calcOrder(calcs);
+    for (const name of circular) {
+      const f = this.fields.get(name)!;
+      delete f.calc;
+      f.foreign.push('C');
+      this.unfollowed.push(name);
+    }
+    for (const name of order) this.calculated.push({ f: this.fields.get(name)!, reads: new Set(calcs.get(name)!.flatMap((n) => this.named(n)).map((f) => f.name)) });
+  }
+
+  /** The field with this name, or all fields under it. */
+  private named(name: string): FormField[] {
+    const f = this.fields.get(name);
+    return f ? [f] : [...this.fields.values()].filter((x) => x.name.startsWith(`${name}.`));
   }
 
   private stored(id: string): unknown {
@@ -142,6 +177,13 @@ export class FormModel {
   /** Follows up on changed values and tells whoever shows them. */
   changed(names: Iterable<string>) {
     const all = new Set(names);
+    const values: Values = (name) => this.named(name).map((f) => ({ raw: this.raw(f), format: f.format }));
+    for (const { f, reads } of this.calculated) {
+      if (!all.has(f.name) && ![...reads].some((n) => all.has(n))) continue;
+      const v = calculate(f.calc!, values);
+      if (v !== this.raw(f)) this.store(f, v, true);
+      all.add(f.name);
+    }
     for (const w of this.watchers) w(all);
   }
 
@@ -157,11 +199,10 @@ const models = new WeakMap<PDFDocumentProxy, Promise<FormModel | null>>();
 export function formModel(pdf: PDFDocumentProxy): Promise<FormModel | null> {
   let m = models.get(pdf);
   if (!m) {
-    m = pdf
-      .getFieldObjects()
-      .then((objects: unknown) => {
+    m = Promise.all([pdf.getFieldObjects() as Promise<unknown>, pdf.getCalculationOrderIds()])
+      .then(([objects, calcIds]) => {
         const map = objects instanceof Map ? objects : new Map(Object.entries(objects ?? {}));
-        return map.size ? new FormModel(pdf, map as Map<string, FieldObject[]>) : null;
+        return map.size ? new FormModel(pdf, map as Map<string, FieldObject[]>, calcIds) : null;
       })
       .catch((e) => {
         console.warn('Form fields could not be read', e);

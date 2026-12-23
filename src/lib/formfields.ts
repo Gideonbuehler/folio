@@ -8,11 +8,13 @@ import {
   endText,
   fill,
   moveText,
+  PDFArray,
   PDFCheckBox,
   PDFDocument,
   PDFDropdown,
   PDFField,
   PDFFont,
+  PDFForm,
   PDFHexString,
   PDFName,
   PDFPage,
@@ -31,6 +33,7 @@ import {
   type PDFOperator,
 } from '@cantoo/pdf-lib';
 import type { FieldKind, FieldObj, Matrix, Rect } from '../types';
+import { calcOrder, calcScript, calculate, inputsOf, programOf, renameInputs, type Program } from './formlogic/calc';
 import { parseInput, showValue, type FieldFormat } from './formlogic/format';
 import { formatScripts, type FieldScripts } from './formlogic/scripts';
 import { applyMatrix, invertMatrix } from './geometry';
@@ -158,20 +161,76 @@ export function addFormFields(doc: PDFDocument, entries: FieldEntry[], warnings:
     else groups.set(key, [e]);
     names.set(e.o.id, name);
   }
+  const calcs = calculations(form, groups, names, taken, warnings);
   if (renamed.size) warnings.add(`Form fields with names already in use were renamed (${[...renamed].join(', ')}).`);
 
   for (const [key, list] of groups) {
     const name = key.slice(key.indexOf(':') + 1);
     const first = list[0].o;
     try {
-      writeField(doc, form, font, name, first.kind, list, warnings);
+      writeField(doc, form, font, name, first.kind, list, warnings, calcs.get(name));
     } catch (e) {
       console.warn('Form field not written', e);
       warnings.add(`The form field "${name}" could not be created.`);
       for (const e of list) names.delete(e.o.id);
+      calcs.delete(name);
     }
   }
+  if (calcs.size) {
+    // The order Acrobat works them out in; those the document had come first.
+    const key = PDFName.of('CO');
+    const order = form.acroForm.dict.lookupMaybe(key, PDFArray) ?? doc.context.obj([]);
+    for (const name of calcs.keys()) order.push(form.getField(name).ref);
+    form.acroForm.dict.set(key, order);
+  }
   return names;
+}
+
+interface Calculated {
+  program: Program;
+  /** What it comes to with the values the fields start with; nothing while they are empty. */
+  start: string;
+}
+
+/** The calculations of the new fields, in the order to work them out, reading the fields' names in the file. */
+function calculations(form: PDFForm, groups: Map<string, FieldEntry[]>, names: Map<string, string>, taken: Set<string>, warnings: Set<string>) {
+  const out = new Map<string, Calculated>();
+  const written = new Map<string, FieldObj>();
+  const renames = new Map<string, string>();
+  for (const [key, list] of groups) {
+    written.set(key.slice(key.indexOf(':') + 1), list[0].o);
+    for (const e of list) renames.set(e.o.name.trim(), names.get(e.o.id)!);
+  }
+  const known = [...taken, ...written.keys()];
+  const programs = new Map<string, Program>();
+  for (const [name, o] of written) {
+    if (!o.calc || o.kind !== 'text') continue;
+    let p = programOf(o.calc);
+    if (p) p = renameInputs(p, (n) => renames.get(n) ?? n);
+    const gone = p ? inputsOf(p).filter((n) => !known.some((k) => k === n || k.startsWith(`${n}.`))) : [];
+    // A list goes on without the fields that were deleted since; an expression can't.
+    if (p && 'op' in p && gone.length) p = { ...p, fields: p.fields.filter((n) => !gone.includes(n)) };
+    if (gone.length) warnings.add(`The calculation of "${name}" uses fields that no longer exist (${gone.join(', ')}).`);
+    if (p && inputsOf(p).length && ('op' in p || !gone.length)) programs.set(name, p);
+    else warnings.add(`"${name}" could not be set up to calculate.`);
+  }
+  const { order, circular } = calcOrder(new Map([...programs].map(([name, p]) => [name, inputsOf(p)])));
+  if (circular.length) warnings.add(`Fields that depend on each other can't be calculated (${circular.join(', ')}).`);
+
+  const start = (name: string) => {
+    const o = written.get(name);
+    if (out.has(name)) return out.get(name)!.start;
+    if (o) return o.kind === 'text' ? acceptDefault(o.format, o.value ?? '') : o.kind === 'dropdown' ? (o.value ?? '') : '';
+    const f = form.getFieldMaybe(name);
+    return f instanceof PDFTextField ? (f.getText() ?? '') : f instanceof PDFDropdown ? (f.getSelected()[0] ?? '') : '';
+  };
+  const values = (name: string) => known.filter((k) => k === name || (k.startsWith(`${name}.`) && !known.includes(name))).map((k) => ({ raw: start(k), format: written.get(k)?.format }));
+  for (const name of order) {
+    const program = programs.get(name)!;
+    const any = inputsOf(program).some((n) => values(n).some((v) => v.raw));
+    out.set(name, { program, start: any ? calculate(program, values) : '' });
+  }
+  return out;
 }
 
 /** The field's rules as the actions Acrobat runs. */
@@ -189,7 +248,7 @@ function acceptDefault(format: FieldFormat | undefined, text: string) {
   return 'raw' in p ? p.raw : text;
 }
 
-function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, font: PDFFont, name: string, kind: FieldKind, list: FieldEntry[], warnings: Set<string>) {
+function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, font: PDFFont, name: string, kind: FieldKind, list: FieldEntry[], warnings: Set<string>, calc?: Calculated) {
   const first = list[0].o;
   let field: PDFField;
   switch (kind) {
@@ -201,8 +260,10 @@ function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, 
       if (limit) tf.setMaxLength(limit);
       if (limit && first.comb && !tf.isMultiline()) tf.enableCombing();
       if (first.fontSize > 0) tf.setFontSize(first.fontSize);
-      if (first.format) writeScripts(tf, formatScripts(first.format));
-      const raw = (first.value && acceptDefault(first.format, first.value)) || '';
+      const scripts = { ...(first.format && formatScripts(first.format)), ...(calc && { C: calcScript(calc.program) }) };
+      if (Object.keys(scripts).length) writeScripts(tf, scripts);
+      if (calc) tf.enableReadOnly();
+      const raw = calc ? calc.start : acceptDefault(first.format, first.value ?? '');
       let value = encodable(font, showValue(first.format, raw), warnings);
       if (limit) value = value.slice(0, limit);
       if (value) tf.setText(value);

@@ -62,7 +62,7 @@ function Limit({ label, value, scale, onChange }: { label: string; value: number
 }
 
 /** What a text field accepts, and how it shows it. */
-export function FormatOptions({ format, onChange }: { format: FieldFormat | undefined; onChange: (f: FieldFormat | undefined) => void }) {
+export function FormatOptions({ format, calculated, onChange }: { format: FieldFormat | undefined; calculated: boolean; onChange: (f: FieldFormat | undefined) => void }) {
   const kind = kindOf(format);
   const [custom, setCustom] = useState(format?.kind === 'date' && !PATTERNS.includes(format.pattern));
   const patch = (p: object) => onChange({ ...format, ...p } as FieldFormat);
@@ -71,7 +71,7 @@ export function FormatOptions({ format, onChange }: { format: FieldFormat | unde
   return (
     <div className="format-options">
       <div className="row">
-        <Field label="Accepts">
+        <Field label={calculated ? 'Shown as' : 'Accepts'}>
           <select className="select" value={kind} onChange={(e) => (setCustom(false), onChange(START[e.target.value as Kind]))}>
             {KINDS.map(([k, label]) => (
               <option key={k} value={k}>

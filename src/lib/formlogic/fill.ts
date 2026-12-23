@@ -126,8 +126,12 @@ function attachText(el: TextInput, f: FormField, model: FormModel, signal: Abort
   return paint;
 }
 
-/** Hooks up the inputs of a page's annotation layer. Returns what undoes it. */
-export function attachForm(layer: HTMLElement, model: FormModel): () => void {
+/**
+ * Hooks up the inputs of a page's annotation layer. Returns what undoes it.
+ * `onUnfollowed` is called once, at the first change in a form with
+ * calculations Folio can't carry out, with those fields' names.
+ */
+export function attachForm(layer: HTMLElement, model: FormModel, onUnfollowed: (names: string[]) => void = () => {}): () => void {
   const stop = new AbortController();
   const { signal } = stop;
   const paints = new Map<string, (() => void)[]>();
@@ -139,6 +143,9 @@ export function attachForm(layer: HTMLElement, model: FormModel): () => void {
   }
   const unwatch = model.watch((changed) => {
     for (const name of changed) paints.get(name)?.forEach((p) => p());
+    if (!model.unfollowed.length || model.warned) return;
+    model.warned = true;
+    onUnfollowed(model.unfollowed);
   });
   return () => {
     unwatch();

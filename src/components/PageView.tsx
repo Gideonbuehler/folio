@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { AnnotationLayer, AnnotationMode, TextLayer, type PDFPageProxy, type RenderTask } from 'pdfjs-dist';
 import { Trash2, X } from 'lucide-react';
 import type { Obj, PageItem } from '../types';
-import { actions, deleteObjects, refreshSearchPage, searchIsStale, updateObjects, useStore } from '../store';
+import { actions, deleteObjects, refreshSearchPage, searchIsStale, toast, updateObjects, useStore } from '../store';
 import { displaySize, objBounds, pageFrame, pageToDisplay } from '../lib/geometry';
 import { measureText } from '../lib/fonts';
 import { IMAGE_RESOURCES, pageMeasured, viewportFor } from '../lib/pdfjs';
@@ -27,6 +27,12 @@ export interface Shown {
 }
 /** Canvases pdf.js draws form fields on, by annotation id. */
 type AnnotCanvases = Map<string, HTMLCanvasElement>;
+/** Folio never runs a PDF's own scripts, so what they would have worked out stays as it is. */
+const sayUnfollowed = (names: string[]) => {
+  const list = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
+  toast(`This form works out ${list} with a script that Folio doesn’t run. Check ${names.length === 1 ? 'that field' : 'those fields'} yourself.`, 'error');
+};
+
 const NOTHING_SHOWN: Shown = { keys: new Map(), native: new Set() };
 
 interface Props {
@@ -275,7 +281,7 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       }
       setAnnotsDrawn((n) => n + 1);
       const model = await formModel(doc.pdf);
-      if (alive && model) detach = attachForm(div, model);
+      if (alive && model) detach = attachForm(div, model, sayUnfollowed);
     })().catch((e) => console.warn('Annotation layer failed', e));
     return () => {
       alive = false;

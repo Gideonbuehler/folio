@@ -70,13 +70,14 @@ export interface Call {
 /** Reads literals and nothing else: strings, numbers, true, false, arrays of them. */
 export class Reader {
   at = 0;
-  constructor(readonly s: string) {}
+  /** `gap`: what may stand between the parts; in scripts that includes comments. */
+  constructor(
+    readonly s: string,
+    private readonly gap = /(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/y,
+  ) {}
   space() {
-    for (;;) {
-      const m = /^(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)/.exec(this.s.slice(this.at, this.at + 4000));
-      if (!m) return;
-      this.at += m[0].length;
-    }
+    this.gap.lastIndex = this.at;
+    this.at += this.gap.exec(this.s)?.[0].length ?? 0;
   }
   eat(t: string) {
     this.space();
