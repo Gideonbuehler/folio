@@ -37,6 +37,8 @@ import { backgroundColorAt } from '../lib/sample';
 import { FIELD_LABEL, OBJ_LABEL } from './labels';
 import { FieldOptions, FieldsButton, isFieldTool } from './FormTools';
 import { describeTarget } from '../lib/linkedit';
+import { stampWords, useStamps } from '../lib/stamps';
+import { StampsButton } from './Stamps';
 
 interface ToolDef {
   id: Tool;
@@ -54,7 +56,7 @@ const SHAPES: ToolDef[] = [
   { id: 'arrow', label: 'Arrow', key: 'A', icon: <ArrowUpRight size={S} /> },
 ];
 
-const GROUPS: (ToolDef | 'shapes' | 'insert' | 'fields')[][] = [
+const GROUPS: (ToolDef | 'shapes' | 'insert' | 'fields' | 'stamps')[][] = [
   [
     { id: 'select', label: 'Select', key: 'V', icon: <MousePointer2 size={S} /> },
     { id: 'hand', label: 'Hand', key: 'H', icon: <Hand size={S} /> },
@@ -68,6 +70,7 @@ const GROUPS: (ToolDef | 'shapes' | 'insert' | 'fields')[][] = [
     { id: 'underline', label: 'Underline', icon: <Underline size={S} /> },
     { id: 'strike', label: 'Strikethrough', icon: <Strikethrough size={S} /> },
     { id: 'note', label: 'Sticky note', key: 'N', icon: <MessageSquarePlus size={S} /> },
+    'stamps',
   ],
   [{ id: 'ink', label: 'Draw', key: 'D', icon: <PenLine size={S} /> }, 'shapes'],
   ['insert', 'fields', { id: 'link', label: 'Link', key: 'K', icon: <Link2 size={S} /> }],
@@ -89,6 +92,8 @@ export function Toolbar() {
                 <ShapesButton key="shapes" />
               ) : t === 'insert' ? (
                 <InsertButtons key="insert" />
+              ) : t === 'stamps' ? (
+                <StampsButton key="stamps" />
               ) : t === 'fields' ? (
                 <FieldsButton key="fields" />
               ) : t.id === 'editText' ? (
@@ -174,7 +179,7 @@ function InsertButtons() {
 /* Contextual options: what the selection or the active tool can change */
 /* ------------------------------------------------------------------ */
 
-type Kind = 'shape' | 'line' | 'ink' | 'text' | 'markup' | 'note' | 'image' | 'whiteout' | 'redact' | 'field' | 'none';
+type Kind = 'shape' | 'line' | 'ink' | 'text' | 'markup' | 'note' | 'stamp' | 'image' | 'whiteout' | 'redact' | 'field' | 'none';
 
 function kindOf(t: Obj['type'] | Tool): Kind {
   if (t === 'field' || isFieldTool(t)) return 'field';
@@ -195,6 +200,8 @@ function kindOf(t: Obj['type'] | Tool): Kind {
       return 'markup';
     case 'note':
       return 'note';
+    case 'stamp':
+      return 'stamp';
     case 'image':
       return 'image';
     case 'whiteout':
@@ -211,6 +218,7 @@ function ContextOptions() {
   const selection = useStore((s) => s.selection);
   const objects = useStore((s) => s.objects);
   const style = useStore((s) => s.style);
+  const stamp = useStamps((s) => s.current);
   useFontsVersion();
   const selected = objects.filter((o) => selection.includes(o.id));
   const subject = selected[0];
@@ -326,6 +334,26 @@ function ContextOptions() {
         <ColorButton tip="Note color" palette={HIGHLIGHT_PALETTE} value={o ? o.color : style.noteColor} onChange={(c) => c && apply({ color: c } as Partial<Obj>, { noteColor: c })} />
         {!subject && <span className="hint">Click on the page to add a note</span>}
       </>
+    );
+  } else if (kind === 'stamp') {
+    const o = subject as Extract<Obj, { type: 'stamp' }> | undefined;
+    controls = o ? (
+      <>
+        {!o.src && <ColorButton tip="Stamp color" value={o.color} onChange={(c) => c && updateObjects(same.map((x) => x.id), { color: c } as Partial<Obj>)} />}
+        <SliderButton
+          tip="Opacity"
+          label="Opacity"
+          icon={<Droplets size={15} />}
+          value={Math.round(o.opacity * 100)}
+          min={10}
+          max={100}
+          step={5}
+          format={(v) => `${v}%`}
+          onChange={(v) => updateObjects(same.map((x) => x.id), { opacity: v / 100 })}
+        />
+      </>
+    ) : (
+      <span className="hint">Click to place {stamp.image ? 'your picture stamp' : `“${stampWords(stamp)}”`}, or drag to size it · Esc to cancel</span>
     );
   } else if (kind === 'image') {
     controls = opacity(subject?.opacity ?? 1);

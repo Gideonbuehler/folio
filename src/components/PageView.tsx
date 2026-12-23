@@ -1,10 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AnnotationLayer, AnnotationMode, TextLayer, type PDFPageProxy, type RenderTask } from 'pdfjs-dist';
-import { Trash2, X } from 'lucide-react';
 import type { Obj, PageItem } from '../types';
-import { actions, deleteObjects, refreshSearchPage, searchIsStale, updateObjects, useStore } from '../store';
-import { displaySize, objBounds, pageFrame, pageToDisplay } from '../lib/geometry';
-import { measureText } from '../lib/fonts';
+import { actions, refreshSearchPage, searchIsStale, useStore } from '../store';
+import { displaySize, pageFrame } from '../lib/geometry';
 import { IMAGE_RESOURCES, pageMeasured, viewportFor } from '../lib/pdfjs';
 import { pageText, pageTextKey } from '../lib/pagetext';
 import { linkServiceFor } from '../lib/links';
@@ -12,9 +10,10 @@ import { getLive, pageLiveKeys, type LiveRender } from '../lib/live';
 import { ocrKey } from '../lib/ocrModel';
 import { Overlay } from './Overlay';
 import { ScanNotice } from './Ocr';
-import { OBJ_LABEL } from './labels';
+import { CommentPopup } from './Comments';
 import { SignSpots } from './SigningBar';
 import { useFormsVersion } from '../lib/signing';
+import { isCommentAnnotation, type RawAnnotation } from '../lib/threads';
 
 const MAX_CANVAS_PIXELS = 16_777_216;
 
@@ -214,7 +213,11 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
     div.replaceChildren();
     let alive = true;
     (async () => {
-      const annotations = await pdfPage.getAnnotations({ intent: 'display' });
+      // Comments and their popups are Folio's own (see Comments.tsx); attached files still open from here.
+      const annotations = (await pdfPage.getAnnotations({ intent: 'display' })).flatMap((a) => {
+        if (a.subtype === 'FileAttachment') return [{ ...a, popupRef: 'none' }];
+        return a.subtype === 'Popup' || isCommentAnnotation(a as RawAnnotation) ? [] : [a];
+      });
       if (!alive || !annotations.length) return;
       const viewport = viewportFor(pdfPage, page, actions.get().zoom).clone({ dontFlip: true });
       const linkService = linkServiceFor(doc);
@@ -279,7 +282,7 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       <div ref={annotRef} className="annotationLayer" />
       <Overlay page={page} zoom={zoom} objects={objects} pdfPage={pdfPage} canvasRef={canvasRef} shown={shown} holes={holes} liveFailed={liveFailed} canvasVersion={canvasVersion} />
       <SignSpots page={page} zoom={zoom} />
-      <CommentPopup page={page} zoom={zoom} objects={objects} />
+      <CommentPopup page={page} zoom={zoom} />
       <ScanNotice page={page} doc={doc} recognized={!!ocr} />
       {!rendered && <div className="page-loading" />}
       </div>
@@ -363,81 +366,6 @@ function SearchHits({
           />
         );
       })}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-
-function CommentPopup({ page, zoom, objects }: { page: PageItem; zoom: number; objects: Obj[] }) {
-  const openNote = useStore((s) => s.openNote);
-  const o = objects.find((x) => x.id === openNote);
-  const [text, setText] = useState('');
-  const ref = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    setText(o?.comment ?? '');
-    if (o) setTimeout(() => ref.current?.focus({ preventScroll: true }), 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [o?.id]);
-
-  if (!o) return null;
-  const b = objBounds(o, measureText);
-  const a = pageToDisplay(page, zoom, { x: b.x, y: b.y });
-  const c = pageToDisplay(page, zoom, { x: b.x + b.w, y: b.y + b.h });
-  const right = Math.max(a.x, c.x);
-  const topY = Math.min(a.y, c.y);
-  const { w } = displaySize(page, zoom);
-  const placeLeft = right + 280 > w + 140;
-  const save = () => {
-    if ((o.comment ?? '') !== text) updateObjects([o.id], { comment: text });
-  };
-  const close = () => {
-    save();
-    actions.set({ openNote: null });
-  };
-  return (
-    <div
-      className="note-popup"
-      style={{ left: placeLeft ? Math.min(a.x, c.x) - 268 : right + 10, top: Math.max(0, topY) }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
-    >
-      <div className="note-popup-head">
-        <span className="note-dot" style={{ background: 'color' in o ? o.color : 'var(--accent)' }} />
-        <div className="note-meta">
-          <strong>{o.author || 'Me'}</strong>
-          <span>
-            {OBJ_LABEL[o.type]} · {new Date(o.created).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
-          </span>
-        </div>
-        <button
-          type="button"
-          className="icon-btn sm"
-          aria-label="Delete"
-          data-tip="Delete"
-          onClick={() => {
-            actions.set({ openNote: null });
-            deleteObjects([o.id]);
-          }}
-        >
-          <Trash2 size={15} />
-        </button>
-        <button type="button" className="icon-btn sm" aria-label="Close" data-tip="Close" onClick={close}>
-          <X size={15} />
-        </button>
-      </div>
-      <textarea
-        ref={ref}
-        value={text}
-        placeholder="Add a comment…"
-        onChange={(e) => setText(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) close();
-        }}
-      />
     </div>
   );
 }

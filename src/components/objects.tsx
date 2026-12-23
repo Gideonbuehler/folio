@@ -1,10 +1,11 @@
 import type { CSSProperties } from 'react';
 import { MessageSquareText } from 'lucide-react';
-import type { FieldObj, Obj, PageItem, TextObj } from '../types';
+import type { FieldObj, Obj, PageItem, StampObj, TextObj } from '../types';
 import { arrowHead, cropRect, markupQuads, NOTE_SIZE, rotationMatrix } from '../lib/geometry';
 import { layoutText, LINE_HEIGHT, measureText, TEXT_PAD, useFontsVersion } from '../lib/fonts';
 import { fontStack } from '../lib/fontdb';
 import { ROLE_LABEL } from '../lib/envelope';
+import { layoutStamp, stampFont, stampInner, stampMatrix, STAMP_TINT } from '../lib/stamps';
 import { useStore } from '../store';
 
 export function inkPath(s: number[]) {
@@ -171,7 +172,41 @@ export function HighlightShape({ o }: { o: Obj }) {
   );
 }
 
-/** Underline, strikethrough and pending redactions sit above everything. */
+/** A stamp as it's saved: framed text, or a picture. */
+export function StampShape({ o }: { o: StampObj }) {
+  const box = stampInner(o);
+  const common = { 'data-id': o.id, className: 'hit-fill stamp', opacity: o.opacity < 1 ? o.opacity : undefined, transform: `matrix(${stampMatrix(o).join(' ')})` };
+  if (o.src) {
+    return (
+      <g {...common}>
+        <image href={o.src} width={box.w} height={box.h} preserveAspectRatio="none" />
+      </g>
+    );
+  }
+  const l = layoutStamp(o);
+  return (
+    <g {...common}>
+      <rect
+        x={l.stroke / 2}
+        y={l.stroke / 2}
+        width={Math.max(0, box.w - l.stroke)}
+        height={Math.max(0, box.h - l.stroke)}
+        rx={l.radius}
+        fill={o.color}
+        fillOpacity={STAMP_TINT}
+        stroke={o.color}
+        strokeWidth={l.stroke}
+      />
+      {l.lines.map((t, i) => (
+        <text key={i} x={t.x} y={t.y} fontSize={t.size} fontFamily={stampFont(t)} fontWeight={t.style.bold ? 700 : 400} fill={o.color}>
+          {t.text}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+/** Underline, strikethrough, stamps and pending redactions sit above everything. */
 export function TopShape({ o, preview, patch }: { o: Obj; preview?: boolean; patch?: string | null }) {
   if (o.type === 'underline' || o.type === 'strike') {
     return (
@@ -185,6 +220,7 @@ export function TopShape({ o, preview, patch }: { o: Obj; preview?: boolean; pat
       </g>
     );
   }
+  if (o.type === 'stamp') return <StampShape o={o} />;
   if (o.type === 'redact') {
     // Shown as it will look once saved; a dashed outline marks it as a redaction.
     const fillEl =

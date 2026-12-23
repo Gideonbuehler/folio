@@ -5,6 +5,7 @@ import type { Obj, PageItem } from '../types';
 import { actions, scrollToPage, setViewportProbe, toast, useStore, ZOOM_MAX, ZOOM_MIN } from '../store';
 import { clientToPage, pageFrame } from '../lib/geometry';
 import { markupSelection, pageSelection, type MarkupKind } from '../lib/selection';
+import { useCommentView } from '../lib/comments';
 import { insertImageFile } from '../lib/images';
 import { LINK_TOKEN } from '../lib/linkmode';
 import { PageView } from './PageView';
@@ -296,6 +297,7 @@ export function Viewer() {
     if (target.closest('[data-id], [data-handle], .note-popup, .tobj-edit, .sel-popover')) return;
     const s = actions.get();
     if (s.selection.length || s.openNote) actions.set({ selection: [], openNote: null });
+    if (useCommentView.getState().focus) useCommentView.setState({ focus: null });
     setPopover(null);
   };
 

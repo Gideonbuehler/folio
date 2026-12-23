@@ -24,6 +24,7 @@ import { CreatePdfDialog } from './CreatePdf';
 import { LinkDialog } from './LinkDialog';
 import { CropDialog } from './CropDialog';
 import { SplitDialog } from './SplitDialog';
+import { StampDialog } from './Stamps';
 import { parseRange } from '../lib/pageranges';
 
 const close = () => actions.set({ dialog: null });
@@ -81,6 +82,8 @@ export function DialogHost() {
       return <CropDialog key={`${dialog.page}:${JSON.stringify(dialog.rect ?? null)}`} page={dialog.page} rect={dialog.rect} />;
     case 'split':
       return <SplitDialog />;
+    case 'stamp':
+      return <StampDialog />;
   }
 }
 
@@ -704,7 +707,7 @@ function ExportOfficeDialog({ initial }: { initial: OfficeFormat }) {
 const SHORTCUTS: [string, string][] = [
   ['Select / Hand', 'V / H'],
   ['Edit text / Add text', 'E / T'],
-  ['Highlight / Sticky note', 'U / N'],
+  ['Highlight / Sticky note / Stamp', 'U / N / P'],
   ['Draw / Rectangle / Ellipse', 'D / R / O'],
   ['Line / Arrow', 'L / A'],
   ['Insert image / Fill & sign', 'I / S'],

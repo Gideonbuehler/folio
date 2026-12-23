@@ -57,6 +57,27 @@ export interface CropBox extends Rect {
 /** Bundled font families (see lib/fontdb.ts). */
 export type FontFamily = 'sans' | 'serif' | 'mono' | 'carlito' | 'caladea' | 'noto';
 
+/** An answer in a comment's thread, written in Folio. */
+export interface Reply {
+  id: string;
+  author: string;
+  created: number;
+  text: string;
+  /** The reply this one answers (its id, or pdf.js's id for one in the file); the comment itself when absent. */
+  to?: string;
+}
+
+/** The PDF standard's review states. */
+export type ReviewState = 'None' | 'Accepted' | 'Rejected' | 'Cancelled' | 'Completed';
+
+/** What someone decided about a comment. Each person has one; the newest shows. */
+export interface StatusMark {
+  id: string;
+  author: string;
+  created: number;
+  state: ReviewState;
+}
+
 interface Base {
   id: string;
   page: string;
@@ -64,6 +85,9 @@ interface Base {
   author?: string;
   /** Free-form comment shown in the Comments panel. */
   comment?: string;
+  /** The comment's thread: answers to it, and its status. */
+  replies?: Reply[];
+  statuses?: StatusMark[];
   opacity: number;
 }
 
@@ -153,6 +177,26 @@ export interface ImageObj extends Base {
   stamp?: { field: string; signer: string };
 }
 
+/** A rubber stamp; saved as a standard Stamp annotation (see lib/stamps.ts). */
+export interface StampObj extends Base {
+  type: 'stamp';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The annotation's /Name: one of the PDF standard's stamp names, or Folio's own. */
+  name: string;
+  /** What the stamp says; a custom stamp may have several lines. */
+  label: string;
+  /** Second line of a dynamic stamp: who placed it, and when. */
+  detail?: string;
+  color: string;
+  /** A picture stamp's image (data URL), shown instead of the text. */
+  src?: string;
+  /** Clockwise turn within the box, so a stamp stands upright on a page rotated in Folio. */
+  turn?: Rotation;
+}
+
 export interface FillObj extends Base {
   type: 'whiteout' | 'redact';
   x: number;
@@ -218,6 +262,25 @@ export interface LinkObj extends Base {
   removed?: boolean;
 }
 
+/**
+ * What changed about a comment the PDF already has (`orig` is pdf.js's id for
+ * it). Only made once something changes; it draws nothing, and saving applies
+ * it to that annotation. Its id is `existingId(page, orig)`, so each comment
+ * has at most one. `comment` is new wording.
+ */
+export interface ExistingObj extends Base {
+  type: 'existing';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  orig: string;
+  /** The comment and its thread were deleted. */
+  removed?: boolean;
+  /** Answers already in the file that were deleted. */
+  removedReplies?: string[];
+}
+
 /** An entry of the document outline (bookmarks panel). */
 export interface Bookmark {
   id: string;
@@ -229,7 +292,7 @@ export interface Bookmark {
   italic?: boolean;
 }
 
-export type Obj = BoxObj | LineObj | InkObj | TextObj | MarkupObj | NoteObj | ImageObj | FillObj | FieldObj | LinkObj;
+export type Obj = BoxObj | LineObj | InkObj | TextObj | MarkupObj | NoteObj | ImageObj | StampObj | FillObj | FieldObj | LinkObj | ExistingObj;
 export type ObjType = Obj['type'];
 
 export type Tool =
@@ -246,6 +309,7 @@ export type Tool =
   | 'line'
   | 'arrow'
   | 'note'
+  | 'stamp'
   | 'whiteout'
   | 'redact'
   /** Drawing the box for a certificate signature. */
@@ -311,6 +375,8 @@ export type Dialog =
   /** Crop pages, starting from a box on one page (a drawn box, or the page's crop). */
   | { kind: 'crop'; page: string; rect?: Rect }
   | { kind: 'split' }
+  /** Making a custom stamp. */
+  | { kind: 'stamp' }
   | { kind: 'certSign' }
   | { kind: 'signatures' }
   | { kind: 'shortcuts' }

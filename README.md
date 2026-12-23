@@ -36,6 +36,9 @@ To uninstall, use Settings > Apps > Installed apps.
   font and reflowed, not painted over.
 - **Annotate.** Highlight, underline, strike through, add sticky notes and
   comments, saved as standard PDF annotations any reader shows.
+- **Review.** Stamp pages (Approved, Draft, your name and the date, or your own
+  text or image), reply to comments and set their status, including those
+  already in the file, and list every comment in a summary PDF.
 - **Draw and add.** Pen, rectangles, ellipses, lines, arrows, text boxes,
   images and whiteout.
 - **Fill and sign.** Fill in form fields, then draw, type or upload a

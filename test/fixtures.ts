@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import fontkit from '@cantoo/fontkit';
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import type { OcrPage } from '../src/lib/ocrModel';
 
 const FONT_DIR = new URL('../public/fonts/', import.meta.url);
@@ -579,5 +579,97 @@ export async function plain(pages = 3) {
   for (let n = 1; n <= pages; n++) {
     rawPage(doc, [612, 792], `BT\n/F1 12 Tf\n72 700 Td\n(Plain page ${n} with ordinary text.) Tj\n0 -20 Td\n(A second line on page ${n}.) Tj\nET`, { Font: { F1: helv } });
   }
+  return doc.save({ useObjectStreams: false });
+}
+
+/* ------------------------------------------------------------------ */
+/* Reviewed in Acrobat                                                  */
+/* ------------------------------------------------------------------ */
+
+/** People and wording in the reviewed file. */
+export const REVIEW = {
+  question: 'Is this the final number?',
+  answer: 'Yes, signed off on Monday.',
+  thanks: 'Thanks, Ben.',
+  sticky: 'Please add a summary here.',
+  replacement: 'expenses',
+  box: 'This block needs a heading.',
+  typed: 'Typed on the page',
+  direct: 'Spelling?',
+  last: 'Last page note',
+};
+
+/**
+ * A document two people reviewed, with annotations as Acrobat writes them:
+ * markup with a popup and rich text, answers and statuses as hidden text
+ * annotations in reply, a replacement made of two grouped annotations, a sticky
+ * note without an appearance, shapes, a typed comment, a rubber stamp, and one
+ * annotation written straight into the page's list. Page 2 has none.
+ */
+export async function reviewed() {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const ctx = doc.context;
+  const helv = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' } as never));
+  const pages = [1, 2, 3].map((n) =>
+    rawPage(
+      doc,
+      [612, 792],
+      `BT\n/F1 12 Tf\n72 700 Td\n(Budget total of 4200 dollars on page ${n}.) Tj\n0 -40 Td\n(Second paragraph about costs in detail.) Tj\nET`,
+      { Font: { F1: helv } },
+    ),
+  );
+  const str = (s: string) => PDFHexString.fromText(s);
+  // pdf.js reads these as they are, so they're plain strings, as Acrobat writes them.
+  const lit = (s: string) => PDFString.of(s);
+  const date = (d: number, h = 9) => `D:202603${String(d).padStart(2, '0')}${String(h).padStart(2, '0')}0000Z`;
+  const annot = (page: PDFPage, dict: Record<string, unknown>) => {
+    const ref = ctx.register(ctx.obj({ Type: 'Annot', P: page.ref, ...dict } as never));
+    page.node.addAnnot(ref);
+    return ref;
+  };
+  const by = (author: string, d: number, text?: string, h?: number) => ({
+    T: str(author),
+    M: lit(date(d, h)),
+    CreationDate: lit(date(d, h)),
+    NM: str(`nm-${author}-${d}-${h ?? 9}`),
+    ...(text === undefined ? {} : { Contents: str(text) }),
+  });
+  const rich = (text: string) => lit(`<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><p>${text}</p></body>`);
+  const [p1, , p3] = pages;
+  /** A filled box, as tall as its rectangle or only `h` from the bottom. */
+  const box = (color: string, [x1, y1, x2, y2]: number[], h = y2 - y1, up = 0) =>
+    formXObject(doc, `/G0 gs\n${color}\n${x1} ${y1 + up} ${x2 - x1} ${h} re f`, [x1, y1, x2, y2], { Resources: { ExtGState: { G0: { BM: 'Multiply' } } } });
+  const popup = (page: PDFPage, parent: PDFRef, y: number) => {
+    const ref = annot(page, { Subtype: 'Popup', Rect: [612, y, 792, y + 120], Parent: parent, F: 28, Open: false });
+    (ctx.lookup(parent) as PDFDict).set(PDFName.of('Popup'), ref);
+  };
+
+  // "4200" is highlighted, asked about, answered, thanked for, and marked twice by the same person.
+  const quad = [153, 697, 179, 711];
+  const markup = ([x1, y1, x2, y2]: number[]) => ({ Rect: [x1, y1, x2, y2], QuadPoints: [x1, y2, x2, y2, x1, y1, x2, y1] });
+  const highlight = annot(p1, { Subtype: 'Highlight', ...markup(quad), C: [1, 0.82, 0], CA: 0.5, F: 4, Subj: str('Highlight'), RC: rich(REVIEW.question), AP: { N: box('1 0.82 0 rg', quad) }, ...by('Ana Ruiz', 2, REVIEW.question) });
+  popup(p1, highlight, 640);
+  const answer = annot(p1, { Subtype: 'Text', Name: 'Comment', Rect: quad, F: 30, IRT: highlight, RT: 'R', RC: rich(REVIEW.answer), Subj: str('Sticky Note'), ...by('Ben Cole', 3, REVIEW.answer) });
+  popup(p1, answer, 640);
+  annot(p1, { Subtype: 'Text', Name: 'Comment', Rect: quad, F: 30, IRT: answer, Subj: str('Sticky Note'), ...by('Ana Ruiz', 4, REVIEW.thanks) });
+  const state = (irt: PDFRef, model: string, value: string, author: string, d: number) =>
+    annot(p1, { Subtype: 'Text', Name: 'Comment', Rect: quad, F: 30, IRT: irt, State: lit(value), StateModel: lit(model), ...by(author, d, `${value} set by ${author}`) });
+  const accepted = state(highlight, 'Review', 'Accepted', 'Ben Cole', 5);
+  state(accepted, 'Review', 'Completed', 'Ben Cole', 6);
+  state(highlight, 'Marked', 'Marked', 'Ana Ruiz', 7);
+
+  annot(p1, { Subtype: 'Text', Name: 'Comment', Rect: [500, 700, 520, 720], F: 28, C: [1, 0.82, 0], Subj: str('Sticky Note'), ...by('Ben Cole', 8, REVIEW.sticky) });
+  // Replace "costs": a caret with the new wording, and the crossed-out word grouped with it.
+  const costs = [208, 657, 235, 671];
+  const caret = annot(p1, { Subtype: 'Caret', Rect: [234, 655, 242, 665], F: 4, C: [0, 0, 1], AP: { N: box('0 0 1 rg', [234, 655, 242, 665], 5) }, Subj: str('Inserted Text'), ...by('Ana Ruiz', 9, REVIEW.replacement) });
+  annot(p1, { Subtype: 'StrikeOut', ...markup(costs), F: 4, C: [1, 0, 0], IRT: caret, RT: 'Group', AP: { N: box('1 0 0 rg', costs, 1, 6) }, Subj: str('Cross-Out'), ...by('Ana Ruiz', 9, '') });
+  annot(p1, { Subtype: 'Square', Rect: [60, 500, 300, 600], F: 4, C: [0, 0.5, 0], BS: { W: 2, S: 'S' }, AP: { N: formXObject(doc, '0 0.5 0 RG\n2 w\n61 501 238 98 re S', [60, 500, 300, 600], { Resources: {} }) }, ...by('Ana Ruiz', 10, REVIEW.box) });
+  annot(p1, { Subtype: 'FreeText', Rect: [320, 500, 500, 520], F: 4, DA: lit('/Helv 12 Tf 0 g'), AP: { N: formXObject(doc, `BT /F1 12 Tf 322 505 Td (${REVIEW.typed}) Tj ET`, [320, 500, 500, 520], { Resources: { Font: { F1: helv } } }) }, ...by('Ben Cole', 11, REVIEW.typed) });
+  annot(p1, { Subtype: 'Stamp', Name: 'SBApproved', Rect: [400, 600, 500, 640], F: 4, C: [0, 0.6, 0], AP: { N: box('0 0.6 0 rg', [400, 600, 500, 640]) }, ...by('Ana Ruiz', 12) });
+  annot(p1, { Subtype: 'Link', Rect: [72, 400, 200, 420], Border: [0, 0, 0], A: { S: 'URI', URI: str('https://example.com') } });
+  const direct = [72, 697, 110, 711];
+  p1.node.Annots()!.push(ctx.obj({ Type: 'Annot', Subtype: 'Underline', ...markup(direct), F: 4, C: [0, 0, 1], AP: { N: box('0 0 1 rg', direct, 1) }, ...by('Ben Cole', 13, REVIEW.direct) } as never));
+
+  annot(p3, { Subtype: 'Text', Name: 'Note', Rect: [72, 600, 92, 620], F: 28, C: [1, 0.82, 0], ...by('Ana Ruiz', 1, REVIEW.last) });
   return doc.save({ useObjectStreams: false });
 }

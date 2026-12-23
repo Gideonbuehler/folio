@@ -8,6 +8,7 @@
 import { PDFDocument } from '@cantoo/pdf-lib';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { Obj, PageItem, SourceDoc } from '../types';
+import { adoptAnnotations, dropRemovedComments } from './commentpdf';
 import { applyContentEdits, loadLib } from './export';
 import { docParams, pdfjs } from './pdfjs';
 
@@ -31,6 +32,7 @@ const r = (v: number) => v.toFixed(2);
  */
 export function liveKey(o: Obj, holes: ReadonlySet<string>): string | null {
   if (o.type === 'text' && o.cover) return `t:${r(o.cover.x)},${r(o.cover.y)},${r(o.cover.w)},${r(o.cover.h)}`;
+  if (o.type === 'existing' && o.removed) return `c:${o.orig}`;
   if (o.type === 'whiteout' && o.erase) return `e:${o.erase}:${r(o.x)},${r(o.y)},${r(o.w)},${r(o.h)}`;
   if (o.type === 'image' && o.orig) {
     const g = o.orig;
@@ -71,6 +73,7 @@ export async function buildLive(doc: SourceDoc, item: PageItem, objects: Obj[], 
   const out = await PDFDocument.create({ updateMetadata: false });
   const [page] = await out.copyPages(lib, [item.index]);
   out.addPage(page);
+  dropRemovedComments(out, page, adoptAnnotations(out, lib, item.index, page), objects);
   // Images being dragged are cut out entirely; the overlay draws them at the pointer.
   const forRender: Obj[] = objects.map((o) =>
     o.type === 'image' && o.orig && holes.has(o.id)

@@ -1,0 +1,302 @@
+/* Stamps, comment threads and the Comments panel's filters. */
+
+/* Stamps */
+.stamp text {
+  font-kerning: none;
+  font-variant-ligatures: none;
+  user-select: none;
+}
+.stamp-draft {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.stamp-palette {
+  width: 372px;
+  max-height: min(620px, calc(100vh - 120px));
+  overflow: auto;
+  padding: 6px 10px 12px;
+}
+.stamp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  margin-top: 6px;
+}
+.stamp-head .menu-heading {
+  padding: 0 2px;
+}
+.stamp-name {
+  width: 150px;
+  height: 28px;
+  font-size: 12.5px;
+}
+.stamp-none {
+  margin: 0 2px 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.stamp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+/* Stamps are drawn for paper, so they sit on white in the dark theme too. */
+.stamp-tile {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 52px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+.stamp-tile:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+.stamp-tile:focus-visible,
+.stamp-tile.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+.stamp-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.stamp-own {
+  position: relative;
+}
+.stamp-del {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+}
+.stamp-own:hover .stamp-del,
+.stamp-del:focus-visible {
+  opacity: 1;
+}
+.stamp-stage {
+  display: grid;
+  place-items: center;
+  height: 130px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+  color: #555d6c;
+}
+.stamp-text {
+  height: auto;
+  padding: 7px 10px;
+  resize: none;
+}
+.stamp-kept {
+  font-size: 12px;
+}
+.stamp-stage .stamp-preview {
+  max-width: 250px;
+}
+
+/* Comment threads: the popup on the page and the panel's cards */
+.icon-btn.xs {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+}
+.note-popup {
+  width: 278px;
+}
+.note-popup-body {
+  max-height: min(56vh, 460px);
+  overflow-y: auto;
+}
+.note-popup textarea.comment-input {
+  min-height: 0;
+  margin-top: 0;
+  padding: 7px 8px;
+  resize: none;
+}
+.note-popup-body > textarea.comment-input:first-child {
+  min-height: 72px;
+  resize: vertical;
+}
+.comment-text {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-popup .comment-text {
+  margin-top: 0;
+  font-size: 13px;
+}
+.replies {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  cursor: default;
+}
+.reply {
+  margin-left: calc(var(--depth) * 12px);
+  padding: 5px 0 5px 9px;
+  border-left: 2px solid var(--border);
+  font-size: 12.5px;
+}
+.reply p {
+  margin: 1px 0 0;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.reply-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  font-size: 12px;
+}
+.reply-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reply-head .muted {
+  flex: none;
+  font-size: 11px;
+}
+.reply-actions {
+  display: flex;
+  margin-left: auto;
+  opacity: 0;
+}
+.reply:hover .reply-actions,
+.reply:focus-within .reply-actions {
+  opacity: 1;
+}
+.reply-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+.reply-box .comment-input {
+  margin-top: 0;
+}
+.reply-to {
+  align-self: stretch;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.reply-to .link-btn {
+  margin-left: 6px;
+}
+.thread-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+  margin-top: 6px;
+  cursor: default;
+}
+.thread-actions {
+  display: flex;
+  gap: 2px;
+}
+.status-btn {
+  height: 24px;
+  padding: 0 8px 0 6px;
+  gap: 5px;
+  border-radius: 999px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.status-accepted,
+.status-completed {
+  color: #1f7a3d;
+  background: rgb(47 158 68 / 0.13);
+}
+.status-rejected {
+  color: #b42323;
+  background: rgb(224 49 49 / 0.12);
+}
+.status-cancelled {
+  color: var(--text-2);
+  background: var(--panel-2);
+}
+[data-theme='dark'] .status-accepted,
+[data-theme='dark'] .status-completed {
+  color: #69db7c;
+}
+[data-theme='dark'] .status-rejected {
+  color: #ff8787;
+}
+
+/* Comments the file already has */
+.comment-spot {
+  position: absolute;
+  pointer-events: auto;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.comment-spot:hover {
+  outline: 1.5px solid rgb(37 99 235 / 0.45);
+}
+.comment-spot.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.comment-spot.still,
+.overlay .note-icon.still {
+  pointer-events: none;
+}
+
+/* Filters of the Comments panel */
+.sort-btn {
+  height: 28px;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.comment-filters {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+.comment-filters .select {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 0 0 5px;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+}
+.comment-filters .select.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.filter-note {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 14px 8px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}

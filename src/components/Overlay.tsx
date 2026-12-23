@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { PDFPageProxy } from 'pdfjs-dist';
 import { ArrowDownToLine, ArrowUpToLine, Copy, Link2, MessageSquarePlus, Trash2 } from 'lucide-react';
-import { FIELD_TOOLS, type FieldTool, type ImageObj, type InkObj, type LinkObj, type Obj, type PageItem, type Point, type Rect, type TextObj, type Tool } from '../types';
+import { FIELD_TOOLS, type FieldTool, type ImageObj, type InkObj, type LinkObj, type Obj, type PageItem, type Point, type Rect, type StampObj, type TextObj, type Tool } from '../types';
 import {
   actions,
   beginGesture,
@@ -24,7 +24,7 @@ import { buildLines, buildParagraphs, findImages, getText, imagePixels, type Pag
 import { paragraphObject as makeParagraphObject, paragraphStyle } from '../lib/paragraph';
 import { matchingPatch, sampleColors } from '../lib/sample';
 import { uid } from '../lib/util';
-import { BaseShape, CoverShape, cssTransform, HighlightShape, inkPath, NoteView, svgTransform, textStyle, TextView, TopShape } from './objects';
+import { BaseShape, CoverShape, cssTransform, HighlightShape, inkPath, NoteView, StampShape, svgTransform, textStyle, TextView, TopShape } from './objects';
 import { ContextMenu, type MenuItem } from './ui';
 import { liveKey } from '../lib/live';
 import { ocrKey } from '../lib/ocrModel';
@@ -32,16 +32,19 @@ import type { Shown } from './PageView';
 import { defaultFieldRect, isFieldTool } from './FormTools';
 import { newField } from '../lib/forms';
 import { placeSignatureBox } from '../lib/certflow';
+import { placeStamp, useStamps } from '../lib/stamps';
+import { FileCommentSpots } from './Comments';
 import { adoptLink, describeTarget, followLink, originalLinks, type OriginalLink } from '../lib/linkedit';
 
 const { get, set } = actions;
 
-const CAPTURE: Tool[] = ['editText', 'text', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'note', 'whiteout', 'redact', 'certSign', 'link', 'crop', ...(Object.keys(FIELD_TOOLS) as FieldTool[])];
+const CAPTURE: Tool[] = ['editText', 'text', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'note', 'stamp', 'whiteout', 'redact', 'certSign', 'link', 'crop', ...(Object.keys(FIELD_TOOLS) as FieldTool[])];
 
 type Draft =
   | { kind: 'box'; tool: 'rect' | 'ellipse' | 'whiteout' | 'redact' | 'certSign' | 'link' | 'crop' | FieldTool; r: Rect }
   | { kind: 'line'; tool: 'line' | 'arrow'; x1: number; y1: number; x2: number; y2: number }
-  | { kind: 'ink'; pts: number[] };
+  | { kind: 'ink'; pts: number[] }
+  | { kind: 'stamp'; o: StampObj };
 
 type Editable = { kind: 'para'; p: Paragraph } | { kind: 'img'; img: PageImage };
 
@@ -91,6 +94,9 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
   useEffect(() => {
     if (!editMode) setHover(null);
   }, [editMode]);
+  useEffect(() => {
+    if (tool !== 'stamp') setDraft((d) => (d?.kind === 'stamp' ? null : d));
+  }, [tool]);
 
   /** Original content already replaced by an object is no longer offered for editing. */
   const taken = useMemo(() => {
@@ -199,7 +205,7 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
 
   const startResize = (handle: string, obj: Obj) => {
     const b0 = objBounds(obj, measureText);
-    const keepRatio = obj.type === 'image' || obj.type === 'text';
+    const keepRatio = obj.type === 'image' || obj.type === 'text' || obj.type === 'stamp';
     const lifted = obj.type === 'image' && !!obj.orig;
     if (lifted) setHole(obj.id, true);
     beginGesture();
@@ -345,8 +351,28 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
     );
   };
 
+  /** The chosen stamp at the pointer, before it's placed. */
+  const stampAt = (at: Point, to?: Point) => placeStamp(useStamps.getState().current, page, at, { id: uid(), user: get().userName }, to);
+
   const startDraw = (t: Tool, start: Point) => {
     const s = style();
+    if (t === 'stamp') {
+      // A click places the usual size; dragging sizes it from that corner.
+      let o = stampAt(start);
+      setDraft({ kind: 'stamp', o });
+      drag(
+        (p) => {
+          if (Math.hypot(p.x - start.x, p.y - start.y) * zoom < 8) return;
+          o = stampAt(start, p);
+          setDraft({ kind: 'stamp', o });
+        },
+        () => {
+          setDraft(null);
+          commitObject(o);
+        },
+      );
+      return;
+    }
     if (t === 'ink') {
       const pts = [start.x, start.y];
       setDraft({ kind: 'ink', pts: [...pts] });
@@ -615,6 +641,7 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
+    if (tool === 'stamp' && !e.buttons) setDraft({ kind: 'stamp', o: stampAt(toPage(e)) });
     if (!editMode || e.buttons) return;
     const target = e.target as Element;
     if (target.closest('[data-id], [data-handle]')) {
@@ -688,10 +715,16 @@ export function Overlay({ page, zoom, objects, pdfPage, canvasRef, shown, holes,
       style={cursor ? { cursor } : undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerLeave={() => hover && setHover(null)}
+      onPointerLeave={(e) => {
+        if (hover) setHover(null);
+        if (draft?.kind === 'stamp' && !e.buttons) setDraft(null);
+      }}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
     >
+      <div className="ov-html ov-ui" style={htmlStyle}>
+        <FileCommentSpots page={page} zoom={zoom} live={tool === 'select' || tool === 'hand'} />
+      </div>
       <svg className="ov-svg" viewBox={view} preserveAspectRatio="none">
         <g transform={tx}>
           {objects.map((o) => (o.type === 'whiteout' && (!o.erase || needsCover(o)) ? <BaseShape key={o.id} o={o} /> : null))}
@@ -805,6 +838,12 @@ function useEditables(page: PageItem, pdfPage: PDFPageProxy | null, enabled: boo
 
 function DraftShape({ d, page }: { d: Draft; page: PageItem }) {
   const s = useStore((st) => st.style);
+  if (d.kind === 'stamp')
+    return (
+      <g className="stamp-draft">
+        <StampShape o={d.o} />
+      </g>
+    );
   if (d.kind === 'ink') return <path d={inkPath(d.pts)} fill="none" stroke={s.inkColor} strokeWidth={s.inkWidth} strokeLinecap="round" strokeLinejoin="round" opacity={s.opacity} />;
   if (d.kind === 'line') {
     return <line x1={d.x1} y1={d.y1} x2={d.x2} y2={d.y2} stroke={s.stroke} strokeWidth={s.width} strokeLinecap="round" opacity={0.8} />;
@@ -839,7 +878,7 @@ function SelectionFrame({ o, zoom, handles }: { o: Obj; zoom: number; handles: b
       ? o.rotate
         ? []
         : TEXT_HANDLES
-      : o.type === 'image'
+      : o.type === 'image' || o.type === 'stamp'
         ? CORNER_HANDLES
         : o.type === 'note' || o.type === 'highlight' || o.type === 'underline' || o.type === 'strike'
           ? []

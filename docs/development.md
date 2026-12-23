@@ -225,6 +225,36 @@ them together (here `eng+deu`). Language codes are listed in
 - Annotate: highlight, underline, strikethrough (select text, or use the
   pop-up that appears), sticky notes, comments on anything. These are saved as
   real PDF annotations.
+- Stamp (toolbar, or P): Approved, Draft, Confidential and the other usual ones,
+  stamps that add your name, the date and the time, and your own from text or a
+  picture. Click to place one, or drag to size it. Your own stamps are kept on
+  this device (IndexedDB, key `stamps`). They are saved as Stamp annotations
+  with the PDF standard's names where it has one, drawn upright on rotated
+  pages, and with their wording as the annotation's text.
+- Comment threads: any comment can be answered, at any depth, and given a status
+  (accepted, rejected, completed, cancelled), in its pop-up on the page or in
+  the Comments panel. That includes the comments a file already has, whoever
+  wrote them: Folio reads them when the file opens. You can reword your own,
+  and delete any comment or answer. Everything is undoable.
+  - Answers are saved as Text annotations in reply (`/IRT`, `/RT /R`) and
+    statuses as state annotations (`/StateModel (Review)`, each following the
+    same person's last one), as the PDF standard describes. The file's own
+    comments keep everything Folio doesn't change, including other readers'
+    private check marks. Rewording one drops its rich text version (`/RC`),
+    which readers would show instead.
+  - A shape with a comment is saved as a Square, Circle, Line or Ink annotation
+    that looks the same; other edits get a note beside them. Comments on
+    redaction marks aren't saved.
+  - Redacting a comment's spot takes its answers, statuses and pop-ups along.
+  - The panel filters by type, author (who commented or answered) and status,
+    and sorts by page or date. Its badge counts comments only; form fields,
+    signatures and other edits are under Type > Page edits, where they can get
+    a comment. Filters start over for each document.
+  - Comment summary (the panel's button, or Tools > Review) makes a PDF listing
+    every comment by page, with its author, date, quoted text, status and
+    answers, and opens it in a new tab.
+  - Edits of a file's comments are `ExistingObj`s: they hold only what changed
+    and draw nothing.
 - Draw: pen, rectangle, ellipse, line, arrow, text boxes, images, whiteout.
 - Fill & sign: fill form fields, then draw, type or upload a signature, and add
   dates or check marks.
@@ -479,6 +509,17 @@ them together (here `eng+deu`). Language codes are listed in
 - `src/lib/formfields.ts`: writes designed form fields as AcroForm fields;
   `src/lib/forms.ts` names them and makes them fillable in place
 - `src/components/Overlay.tsx`: all on-page interaction (tools, Edit mode, selection)
+- `src/lib/threads.ts`: comments as threads: reading a file's comments from
+  pdf.js's annotation data, and merging them with Folio's own; `comments.ts`
+  loads them for the open document and makes every change; `commentpdf.ts`
+  saves them, and settles the annotations of copied pages (`adoptAnnotations`)
+- `src/components/Comments.tsx`: a thread's text, answers and status, its pop-up
+  and its spots on the page; `CommentsPanel.tsx` is the panel
+- `src/lib/summary.ts`: the comment summary, laid out with `textpdf.ts`
+  (`addBlocks`)
+- `src/lib/stamps.ts`: stamp designs, layout and placement, shared by the editor
+  (`StampShape` in `objects.tsx`) and the saved appearance (`stampForm` in
+  `export.ts`); `src/components/Stamps.tsx` the palette and the New stamp dialog
 - `src/lib/ocr.ts`, `src/lib/ocrModel.ts`, `src/lib/ocrPdf.ts`: text recognition,
   how recognized words join the page text, and the invisible text layer on save
 - `test/`: the regression suite; `fixtures.ts` builds its PDFs, `helpers.ts`

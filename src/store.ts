@@ -9,6 +9,7 @@ import { forgetLiveSources } from './lib/live';
 import { isPathRef, type FileRef, type Picked } from './lib/files';
 import { ocrKey, type OcrPage } from './lib/ocrModel';
 import { envelopeFromInfo, type Envelope } from './lib/envelope';
+import { existingId } from './lib/geometry';
 
 interface Snapshot {
   pages: PageItem[];
@@ -290,7 +291,7 @@ export function updateObjectsTransient(ids: string[], patch: Patch) {
 /** What deleting an object leaves behind: edits of original content become erasures. */
 function tombstone(o: Obj): Obj | null {
   // An original link stays as a record that it was deleted.
-  if (o.type === 'link' && o.orig) return { ...o, removed: true };
+  if ((o.type === 'link' && o.orig) || o.type === 'existing') return { ...o, removed: true };
   if ((o.type === 'text' || o.type === 'image') && o.cover) {
     const c = o.cover;
     return {
@@ -368,6 +369,9 @@ export function pasteObjects() {
 
 /** Copies of edited page content are plain objects; only the original replaces anything. */
 function detach(o: Obj): Obj {
+  // Answers and a status belong to the comment they were given to.
+  delete o.replies;
+  delete o.statuses;
   if (o.type === 'text') delete o.cover;
   if (o.type === 'image') {
     delete o.cover;
@@ -606,7 +610,10 @@ export function duplicatePages(ids: string[]) {
       if (!want.has(p.id)) continue;
       const copy = { ...p, id: uid() };
       pages.push(copy);
-      for (const o of s.objects) if (o.page === p.id) objects.push({ ...structuredClone(o), id: uid(), page: copy.id });
+      for (const o of s.objects) if (o.page === p.id) {
+        const id = o.type === 'existing' ? existingId(copy.id, o.orig) : uid();
+        objects.push({ ...structuredClone(o), id, page: copy.id });
+      }
     }
     return { pages, objects };
   });
