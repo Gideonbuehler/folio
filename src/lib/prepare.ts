@@ -148,7 +148,7 @@ export function placeField(role: SignRole) {
     toast('Add a signer first', 'error');
     return;
   }
-  primeFieldNames();
+  void primeFieldNames();
   setTool(ROLE_TOOL[role]);
   usePrepare.setState({ signer, role });
 }

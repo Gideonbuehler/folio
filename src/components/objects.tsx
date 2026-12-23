@@ -107,7 +107,8 @@ function FieldShape({ o }: { o: FieldObj }) {
   const r = Math.min(o.w, o.h) / 2;
   return (
     <g data-id={o.id} className="hit-fill form-field">
-      {round ? (
+      <title>{label}</title>
+      {o.bare ? null : round ? (
         <ellipse cx={o.x + o.w / 2} cy={o.y + o.h / 2} rx={o.w / 2 - 0.5} ry={o.h / 2 - 0.5} fill="#fff" stroke="#8c94a1" strokeWidth={1} />
       ) : (
         <rect x={o.x + 0.5} y={o.y + 0.5} width={Math.max(0, o.w - 1)} height={Math.max(0, o.h - 1)} fill="#fff" stroke="#8c94a1" strokeWidth={1} />
@@ -132,7 +133,7 @@ function FieldShape({ o }: { o: FieldObj }) {
             </text>
           ))}
         {!text && o.kind !== 'checkbox' && o.kind !== 'radio' && (
-          <text className="field-label" x={pad} y={o.kind === 'multiline' || o.kind === 'signature' ? pad + small : o.h / 2 + small * 0.35} fontSize={small}>
+          <text className="field-label" x={pad} y={o.kind === 'multiline' || o.kind === 'signature' ? pad + small : o.h / 2 + small * 0.35} style={{ fontSize: small }}>
             {o.kind === 'signature' ? `✎ ${label}` : label}
           </text>
         )}
@@ -143,8 +144,9 @@ function FieldShape({ o }: { o: FieldObj }) {
           </text>
         )}
       </svg>
-      {(o.kind === 'checkbox' || o.kind === 'radio') && (
-        <text className="field-label outside" x={o.x + o.w + 3} y={o.y + o.h / 2 + 2.4} fontSize={6.5}>
+      {/* On a box the form prints itself, the form prints its label too. */}
+      {(o.kind === 'checkbox' || o.kind === 'radio') && !o.bare && (
+        <text className="field-label outside" x={o.x + o.w + 3} y={o.y + o.h / 2 + 2.4} style={{ fontSize: 6.5 }}>
           {label}
         </text>
       )}

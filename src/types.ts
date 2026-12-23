@@ -190,6 +190,12 @@ export interface FieldObj extends Base {
   options?: string[];
   /** Text size in points; 0 fits the text to the field. */
   fontSize: number;
+  /** No border or background of its own: the page already has a line or box there. */
+  bare?: boolean;
+  /** Text fields: the most characters they take. */
+  maxLength?: number;
+  /** Text fields with a maximum length: one evenly wide place per character. */
+  comb?: boolean;
   /** Signature requests: the signer who fills this field in, and what it's for. */
   signer?: string;
   role?: SignRole;

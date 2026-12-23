@@ -23,6 +23,9 @@ function FieldForm({ o }: { o: FieldObj }) {
   const [options, setOptions] = useState((o.options ?? []).join('\n'));
   const [autoSize, setAutoSize] = useState(!o.fontSize);
   const [fontSize, setFontSize] = useState(o.fontSize || 10);
+  const [bare, setBare] = useState(!!o.bare);
+  const [maxLength, setMaxLength] = useState(o.maxLength ? String(o.maxLength) : '');
+  const [comb, setComb] = useState(!!o.comb);
   const isText = o.kind === 'text' || o.kind === 'multiline';
   const optionList = options
     .split('\n')
@@ -38,7 +41,13 @@ function FieldForm({ o }: { o: FieldObj }) {
       tooltip: tooltip.trim() || undefined,
       required: required || undefined,
     };
-    if (isText) patch.value = value || undefined;
+    if (!o.signer) patch.bare = bare || undefined;
+    if (isText) {
+      const limit = Math.max(0, Math.floor(Number(maxLength) || 0));
+      patch.maxLength = limit || undefined;
+      patch.comb = (o.kind === 'text' && limit > 0 && comb) || undefined;
+      patch.value = (limit ? value.slice(0, limit) : value) || undefined;
+    }
     if (o.kind === 'dropdown') {
       patch.options = optionList;
       patch.value = optionList.includes(value) ? value : undefined;
@@ -128,9 +137,20 @@ function FieldForm({ o }: { o: FieldObj }) {
           )}
         </div>
       )}
+      {isText && (
+        <div className="row field-size-row">
+          <Field label="Maximum length">
+            <div className="input-suffix field-size">
+              <input className="input" type="number" min={1} max={9999} placeholder="Any" value={maxLength} onChange={(e) => setMaxLength(e.target.value)} />
+            </div>
+          </Field>
+          {o.kind === 'text' && Number(maxLength) > 0 && <Toggle checked={comb} onChange={setComb} label="One box per character" />}
+        </div>
+      )}
       {o.kind === 'checkbox' && <Toggle checked={checked} onChange={setChecked} label="Checked by default" />}
       {o.kind === 'radio' && <Toggle checked={checked} onChange={setChecked} label="Selected by default" />}
       <Toggle checked={required} onChange={setRequired} label="Required" />
+      {!o.signer && <Toggle checked={!bare} onChange={(v) => setBare(!v)} label="Border and white background" />}
     </Modal>
   );
 }

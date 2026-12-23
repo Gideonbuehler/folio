@@ -23,6 +23,8 @@ export interface Shown {
   keys: Map<string, string>;
   native: Set<string>;
 }
+/** Canvases pdf.js draws form fields on, by annotation id. */
+type AnnotCanvases = Map<string, HTMLCanvasElement>;
 const NOTHING_SHOWN: Shown = { keys: new Map(), native: new Set() };
 
 interface Props {
@@ -101,6 +103,9 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
   const sourceLive = wanted && live ? live : null;
   const source = sourceLive?.page ?? pdfPage;
   const lastZoom = useRef(zoom);
+  /** The form fields' canvases from the last render, and the layer showing them (which empties its map). */
+  const fieldCanvases = useRef<{ of: PDFPageProxy; map: AnnotCanvases } | null>(null);
+  const annotLayer = useRef<{ of: PDFPageProxy; map: AnnotCanvases; layer: AnnotationLayer } | null>(null);
 
   /* Canvas: rendered off-screen and swapped in, so zooming never flashes blank. */
   useEffect(() => {
@@ -119,7 +124,10 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       const off = document.createElement('canvas');
       off.width = Math.floor(vp.width);
       off.height = Math.floor(vp.height);
-      task = source.render({ canvas: off, viewport: vp, annotationMode: AnnotationMode.ENABLE_FORMS });
+      // Check boxes and read-only fields come on canvases of their own, which the
+      // annotation layer shows according to their state.
+      const drawn: AnnotCanvases = new Map();
+      task = source.render({ canvas: off, viewport: vp, annotationMode: AnnotationMode.ENABLE_FORMS, annotationCanvasMap: drawn });
       try {
         await task.promise;
       } catch {
@@ -132,6 +140,15 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       c.height = off.height;
       c.getContext('2d')!.drawImage(off, 0, 0);
       off.width = off.height = 0;
+      // A live render is another document with other ids: the fields keep what they show.
+      if (source === pdfPage) {
+        fieldCanvases.current = { of: source, map: drawn };
+        const layer = annotLayer.current;
+        if (layer?.of === source) {
+          for (const [id, canvas] of drawn) layer.map.set(id, canvas);
+          layer.layer.refreshCanvases();
+        }
+      }
       firstRender.current = false;
       setRendered(true);
       setShown(sourceLive ? { keys: sourceLive.keys, native: sourceLive.native } : NOTHING_SHOWN);
@@ -218,12 +235,13 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       if (!alive || !annotations.length) return;
       const viewport = viewportFor(pdfPage, page, actions.get().zoom).clone({ dontFlip: true });
       const linkService = linkServiceFor(doc);
+      const map: AnnotCanvases = new Map(fieldCanvases.current?.of === pdfPage ? fieldCanvases.current.map : []);
       const layer = new AnnotationLayer({
         div,
         page: pdfPage,
         viewport,
         accessibilityManager: null,
-        annotationCanvasMap: null,
+        annotationCanvasMap: map,
         annotationEditorUIManager: null,
         structTreeLayer: null,
         commentManager: null,
@@ -246,7 +264,13 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       // Typing in a form field is a change worth saving.
       div.addEventListener('input', () => actions.set({ dirty: true }));
       div.addEventListener('change', () => actions.set({ dirty: true }));
-      if (alive) setAnnotsDrawn((n) => n + 1);
+      if (!alive) return;
+      annotLayer.current = { of: pdfPage, map, layer };
+      if (fieldCanvases.current?.of === pdfPage) {
+        for (const [id, canvas] of fieldCanvases.current.map) map.set(id, canvas);
+        layer.refreshCanvases();
+      }
+      setAnnotsDrawn((n) => n + 1);
     })().catch((e) => console.warn('Annotation layer failed', e));
     return () => {
       alive = false;

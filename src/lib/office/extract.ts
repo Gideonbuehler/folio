@@ -288,8 +288,15 @@ function cellBreaks(str: string): Set<number> {
   return out;
 }
 
-/** Cuts a text item where its color, underline or strikethrough changes. */
-function cutItem(str: string, match: ReturnType<ReturnType<typeof colorMatcher>>, last: Glyph | null, marks: (at: number) => { underline: boolean; strike: boolean }): Piece[] {
+/** Where each word starts; a row of underscores or dots typed as a blank is a word of its own. */
+function wordBreaks(str: string): Set<number> {
+  const out = new Set<number>();
+  for (const m of str.matchAll(/_{2,}|[.\u2026\u00b7]{4,}|[^\s_]+?(?=_{2,}|[.\u2026\u00b7]{4,}|\s|$)|\S+/g)) if (m.index) out.add(m.index);
+  return out;
+}
+
+/** Cuts a text item where its color, underline or strikethrough changes (and between words, if asked). */
+function cutItem(str: string, match: ReturnType<ReturnType<typeof colorMatcher>>, last: Glyph | null, marks: (at: number) => { underline: boolean; strike: boolean }, words = false): Piece[] {
   const base = match?.glyphs[0] ?? last;
   const usable = match && !match.reversed ? match.glyphs : null;
   let k = 0;
@@ -301,7 +308,7 @@ function cutItem(str: string, match: ReturnType<ReturnType<typeof colorMatcher>>
     return { ch, w: gs.reduce((a, g) => a + g.w, 0) || 500, g: gs[0] ?? base };
   });
   const total = chars.reduce((a, c) => a + c.w, 0) || 1;
-  const breaks = cellBreaks(str);
+  const breaks = words ? wordBreaks(str) : cellBreaks(str);
   let index = 0;
   const out: Piece[] = [];
   let at = 0;
@@ -433,6 +440,8 @@ export interface ExtractOptions {
    * charts and logos out of the text as pictures. Slides keep the page as it is.
    */
   reflow?: boolean;
+  /** Every word as a span of its own (form field detection). */
+  words?: boolean;
 }
 
 /** Everything the converters use from one page. */
@@ -484,7 +493,7 @@ export async function extractPage(page: PDFPageProxy, opts: ExtractOptions = {})
       return !!r;
     };
     const marks = (at: number) => ({ underline: near.length > 0 && ruleAt(at, 0.02, 0.22), strike: near.length > 0 && ruleAt(at, -0.42, -0.18) });
-    for (const piece of cutItem(ti.str, match, last, marks)) {
+    for (const piece of cutItem(ti.str, match, last, marks, opts.words)) {
       const text = normalizeSymbols(piece.text);
       if (!text.trim()) continue;
       const span: Span = {

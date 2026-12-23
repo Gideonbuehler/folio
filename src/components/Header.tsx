@@ -43,6 +43,8 @@ import {
   FileInput,
   Crop,
   Scissors,
+  FormInput,
+  ScanSearch,
 } from 'lucide-react';
 import { actions, insertBlankPage, redo, setTheme, setTool, setZoom, undo, useStore, zoomStep, ZOOM_STEPS } from '../store';
 import { closeDoc, combinePdfs, createPdfFromFiles, extractPages, insertPdfPages, newBlankDocument, openPdf, openRecent, printDocument, saveDocument } from '../lib/commands';
@@ -51,6 +53,8 @@ import { startCertSign } from '../lib/certflow';
 import { openPrepare } from '../lib/prepare';
 import { clearRecent, useRecent, visibleRecent } from '../lib/recent';
 import { MOD } from '../lib/util';
+import { detectFormFields } from '../lib/detect';
+import { makeFieldsFillable } from '../lib/forms';
 import { recognizeText, useOcr } from '../lib/ocr';
 import { canSaveInPlace } from '../lib/files';
 import { isDesktop } from '../lib/native';
@@ -115,6 +119,9 @@ export function Header() {
       { separator: true },
       { heading: 'Scan & OCR' },
       { label: 'Recognize text', icon: <ScanText size={I} />, disabled: !!useOcr.getState().job, onClick: () => void recognizeText() },
+      { heading: 'Forms' },
+      { label: 'Detect form fields', icon: <ScanSearch size={I} />, onClick: () => void detectFormFields() },
+      { label: 'Make fields fillable', icon: <FormInput size={I} />, disabled: !s.objects.some((o) => o.type === 'field'), onClick: () => void makeFieldsFillable() },
       { heading: 'Review' },
       { label: 'Compare with…', icon: <GitCompareArrows size={I} />, onClick: () => void compareWith() },
       { separator: true },

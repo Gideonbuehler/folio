@@ -60,6 +60,9 @@ function userRect(r: Rect, m: Matrix) {
   return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
+/** Fields without a border and background; a signer's fields always show theirs. */
+const isBare = (e: FieldEntry) => !!e.o.bare && !e.signer;
+
 /**
  * Options for pdf-lib's addToPage that land the widget exactly on `r` (user
  * space) with its content turned upright for a page rotated by `rot`.
@@ -67,10 +70,12 @@ function userRect(r: Rect, m: Matrix) {
  */
 function placement(e: FieldEntry) {
   const color = e.signer ? rgb(...hexToRgb(e.signer.color)) : BORDER;
+  const bare = isBare(e);
   const R = userRect(e.o, e.m);
   const rot = rotationOf(e.m);
-  const b = BORDER_WIDTH / 2;
-  const upright = rot % 180 === 0 ? { width: R.w - BORDER_WIDTH, height: R.h - BORDER_WIDTH } : { width: R.h - BORDER_WIDTH, height: R.w - BORDER_WIDTH };
+  const line = bare ? 0 : BORDER_WIDTH;
+  const b = line / 2;
+  const upright = rot % 180 === 0 ? { width: R.w - line, height: R.h - line } : { width: R.h - line, height: R.w - line };
   const anchor =
     rot === 90 ? { x: R.x + R.w - b, y: R.y + b } : rot === 180 ? { x: R.x + R.w - b, y: R.y + R.h - b } : rot === 270 ? { x: R.x + b, y: R.y + R.h - b } : { x: R.x + b, y: R.y + b };
   return {
@@ -78,9 +83,10 @@ function placement(e: FieldEntry) {
     width: Math.max(1, upright.width),
     height: Math.max(1, upright.height),
     rotate: degrees(rot),
-    borderColor: color,
-    borderWidth: BORDER_WIDTH,
-    backgroundColor: rgb(1, 1, 1),
+    // Spelled out even when there is none: pdf-lib fills in what is left out.
+    borderColor: bare ? undefined : color,
+    borderWidth: line,
+    backgroundColor: bare ? undefined : rgb(1, 1, 1),
     textColor: rgb(0, 0, 0),
   };
 }
@@ -173,8 +179,12 @@ function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, 
     case 'multiline': {
       const tf: PDFTextField = form.createTextField(name);
       if (list.some((e) => e.o.kind === 'multiline')) tf.enableMultiline();
+      const limit = Math.max(0, Math.floor(first.maxLength ?? 0));
+      if (limit) tf.setMaxLength(limit);
+      if (limit && first.comb && !tf.isMultiline()) tf.enableCombing();
       if (first.fontSize > 0) tf.setFontSize(first.fontSize);
-      const value = first.value ? encodable(font, first.value, warnings) : '';
+      let value = first.value ? encodable(font, first.value, warnings) : '';
+      if (limit) value = value.slice(0, limit);
       if (value) {
         tf.setText(value);
         tf.acroField.dict.set(PDFName.of('DV'), PDFHexString.fromText(value));
@@ -244,7 +254,7 @@ function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, 
         Rect: [R.x, R.y, R.x + R.w, R.y + R.h],
         F: 4,
         P: e.page.ref,
-        MK: { R: rotationOf(e.m), BC: [0.55, 0.58, 0.63] },
+        MK: { R: rotationOf(e.m), ...(isBare(e) ? {} : { BC: [0.55, 0.58, 0.63] }) },
         AP: { N: ctx.register(ap) },
         ...(first.tooltip ? { TU: PDFHexString.fromText(first.tooltip) } : {}),
         ...(first.required ? { Ff: 2 } : {}),

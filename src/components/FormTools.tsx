@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Asterisk, ChevronDown, CircleDot, FileSignature, FormInput, Settings2, SquareCheckBig, SquareChevronDown, TextCursor, AlignLeft, Wand2 } from 'lucide-react';
+import { Asterisk, ChevronDown, CircleDot, FileSignature, FormInput, ScanSearch, Settings2, SquareCheckBig, SquareChevronDown, TextCursor, AlignLeft, Wand2 } from 'lucide-react';
 import { FIELD_TOOLS, type FieldKind, type FieldObj, type FieldTool, type Rect } from '../types';
 import { actions, setTool, updateObjects, useStore } from '../store';
 import { makeFieldsFillable, primeFieldNames } from '../lib/forms';
+import { detectFormFields } from '../lib/detect';
 import { assignedSize } from '../lib/prepare';
 import { IconButton, Popover, usePopover } from './ui';
 import { FIELD_LABEL } from './labels';
@@ -38,7 +39,7 @@ export function FieldsButton() {
   }, [tool]);
   const active = isFieldTool(tool);
   const choose = (t: FieldTool) => {
-    primeFieldNames();
+    void primeFieldNames();
     setTool(t);
   };
   return (
@@ -68,6 +69,19 @@ export function FieldsButton() {
             </button>
           ))}
           <div className="menu-sep" />
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              p.close();
+              void detectFormFields();
+            }}
+          >
+            <span className="menu-icon">
+              <ScanSearch size={16} />
+            </span>
+            <span className="menu-label">Detect form fields</span>
+          </button>
           <button
             type="button"
             className="menu-item"
