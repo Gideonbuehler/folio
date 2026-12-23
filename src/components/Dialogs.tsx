@@ -17,6 +17,7 @@ import { RequestsDialog, SendRequestDialog } from './RequestPanel';
 import { DeclineDialog } from './SigningBar';
 import { ServicesDialog } from './ServicesDialog';
 import { AboutDialog, UpdateDialog } from './UpdateDialogs';
+import { CreatePdfDialog } from './CreatePdf';
 
 const close = () => actions.set({ dialog: null });
 
@@ -41,6 +42,8 @@ export function DialogHost() {
       return <PasswordDialog name={dialog.name} retry={dialog.retry} resolve={dialog.resolve} />;
     case 'exportImages':
       return <ExportImagesDialog />;
+    case 'createPdf':
+      return <CreatePdfDialog files={dialog.files} />;
     case 'shortcuts':
       return <ShortcutsDialog />;
     case 'field':

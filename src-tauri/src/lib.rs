@@ -5,6 +5,8 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_window_state::StateFlags;
 
+mod convert;
+
 /// PDF paths on a command line: double-clicking a PDF or "Open with Folio"
 /// starts the app with the file's path as an argument.
 fn pdf_args<I: IntoIterator<Item = String>>(args: I) -> Vec<String> {
@@ -157,6 +159,57 @@ async fn compose_mail(
         .map_err(|e| e.to_string())?
 }
 
+/// Which converters for Word, Excel and PowerPoint files are installed.
+#[tauri::command]
+async fn office_status() -> serde_json::Value {
+    let s = tauri::async_runtime::spawn_blocking(convert::status).await;
+    match s {
+        Ok(s) => serde_json::json!({ "word": s.word, "excel": s.excel, "powerpoint": s.powerpoint, "libreoffice": s.libreoffice.is_some() }),
+        Err(_) => serde_json::json!({ "word": false, "excel": false, "powerpoint": false, "libreoffice": false }),
+    }
+}
+
+/// A header's value, for commands that take raw bytes as their body.
+fn header<'a>(request: &'a Request<'_>, name: &str) -> Result<&'a str, String> {
+    request
+        .headers()
+        .get(name)
+        .ok_or_else(|| format!("missing {name}"))?
+        .to_str()
+        .map_err(|e| e.to_string())
+}
+
+/// Converts a Word, Excel or PowerPoint file (raw bytes; its name hex-encoded
+/// in `x-name`) to PDF with Microsoft Office or LibreOffice. Returns the PDF.
+#[tauri::command]
+async fn office_convert(request: Request<'_>) -> Result<Response, String> {
+    let InvokeBody::Raw(data) = request.body() else {
+        return Err("expected file contents".into());
+    };
+    let name = decode_hex(header(&request, "x-name")?)?;
+    let data = data.clone();
+    tauri::async_runtime::spawn_blocking(move || convert::office(&name, &data))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(Response::new)
+}
+
+/// Decodes an image the web view can't (HEIC) with Windows Imaging Component.
+/// Body: the file; `x-ext`: its extension. Returns width, height and
+/// orientation (u32 each) followed by RGBA pixels.
+#[tauri::command]
+async fn decode_image(request: Request<'_>) -> Result<Response, String> {
+    let InvokeBody::Raw(data) = request.body() else {
+        return Err("expected file contents".into());
+    };
+    let ext = header(&request, "x-ext")?.to_string();
+    let data = data.clone();
+    tauri::async_runtime::spawn_blocking(move || convert::decode_image(&ext, &data))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(Response::new)
+}
+
 #[cfg(windows)]
 mod mail {
     use std::ffi::c_void;
@@ -177,11 +230,11 @@ mod mail {
         fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
     }
 
-    const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
-    const HKEY_LOCAL_MACHINE: isize = 0x8000_0002u32 as i32 as isize;
+    pub(crate) const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+    pub(crate) const HKEY_LOCAL_MACHINE: isize = 0x8000_0002u32 as i32 as isize;
     const RRF_RT_REG_SZ: u32 = 0x2;
 
-    fn reg_string(root: isize, key: &str, value: Option<&str>) -> Option<String> {
+    pub(crate) fn reg_string(root: isize, key: &str, value: Option<&str>) -> Option<String> {
         let key = wide(key);
         let value = value.map(wide);
         let value_ptr = value.as_ref().map_or(null(), |v| v.as_ptr());
@@ -408,7 +461,10 @@ pub fn run() {
             data_list,
             data_file_path,
             mail_client,
-            compose_mail
+            compose_mail,
+            office_status,
+            office_convert,
+            decode_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running Folio");

@@ -1,0 +1,73 @@
+/* Create PDF */
+.modal-body .create-lede {
+  margin: 0 0 -6px;
+}
+.create-list {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+.create-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px 6px 10px;
+  border-radius: 8px;
+}
+.create-item:hover {
+  background: var(--hover);
+}
+.create-item > svg {
+  flex: none;
+  color: var(--accent);
+}
+.create-item > svg.create-warn {
+  color: var(--danger);
+}
+.create-item.is-off .create-name {
+  color: var(--text-3);
+}
+.create-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.create-name,
+.create-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.create-name {
+  font-weight: 550;
+}
+.create-meta {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.create-meta.error {
+  color: var(--danger);
+}
+.create-tools {
+  display: flex;
+  gap: 4px;
+  margin: -6px 0 0;
+}
+.modal-body .create-hint {
+  /* Under the toggle's label: track (32px) plus its gap (10px). */
+  margin: -14px 0 0 42px;
+}
+/* Office availability, in a box when it needs attention. */
+.modal-body .create-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--text-2);
+}

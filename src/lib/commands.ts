@@ -8,6 +8,8 @@ import { askConfirm, askDiscard, baseNameOf, isDesktop, pathsExist, readPath } f
 import { useSignatures } from './signatures';
 import { removeRecent, type RecentFile } from './recent';
 import type { ExportOptions } from './export';
+import { isPdfFile } from './sources';
+import { startCreate } from './create';
 
 const { get, set } = actions;
 
@@ -16,23 +18,38 @@ export async function confirmDiscard() {
   return isDesktop ? askDiscard() : window.confirm('You have unsaved changes. Discard them?');
 }
 
-/** Opens each file in its own tab, or switches to it if it's already open. */
+/**
+ * Opens each PDF in its own tab, or switches to it if it's already open.
+ * Other files (images, Office and text files) go to Create PDF together.
+ */
 export async function openFiles(picked: Picked[]) {
   for (const p of picked) {
+    if (!isPdfFile(p.file)) continue;
     const open = p.handle ? await findTab(p.handle) : null;
     if (open) switchTab(open);
     else await openDocuments([p]);
   }
+  const others = picked.filter((p) => !isPdfFile(p.file)).map((p) => p.file);
+  if (others.length) await startCreate(others);
 }
 
 export async function openPdf() {
-  const picked = await pickFiles({ multiple: true });
+  const picked = await pickFiles({ multiple: true, accept: 'any' });
   if (picked.length) await openFiles(picked);
 }
 
+/** Combines the chosen files into one document; anything that isn't a PDF goes through Create PDF. */
 export async function combinePdfs() {
-  const picked = await pickFiles({ multiple: true });
-  if (picked.length) await openDocuments(picked);
+  const picked = await pickFiles({ multiple: true, accept: 'any' });
+  if (!picked.length) return;
+  if (picked.every((p) => isPdfFile(p.file))) await openDocuments(picked);
+  else await startCreate(picked.map((p) => p.file));
+}
+
+/** File > Create PDF from files: images, Office documents, text and Markdown. */
+export async function createPdfFromFiles() {
+  const picked = await pickFiles({ multiple: true, accept: 'any' });
+  if (picked.length) await startCreate(picked.map((p) => p.file));
 }
 
 export async function newBlankDocument() {

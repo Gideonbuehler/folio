@@ -15,6 +15,7 @@ if (import.meta.env.DEV) {
       const s = useStore.getState();
       return buildPdf({ docs: s.docs, pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope });
     }),
+    create: () => import('./lib/create'),
     recognize: (pageIds?: string[]) => import('./lib/ocr').then(({ recognizeText }) => recognizeText(pageIds)),
     sign: () =>
       Promise.all([import('./lib/prepare'), import('./lib/requests'), import('./lib/signing'), import('./lib/envelope')]).then(([prepare, requests, signing, envelope]) => ({

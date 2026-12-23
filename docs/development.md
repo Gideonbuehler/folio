@@ -344,6 +344,24 @@ them together (here `eng+deu`). Language codes are listed in
   IndexedDB in the browser). If Folio crashes or is killed, the next start
   offers to restore them. Saving, closing a document or closing the window
   removes its copy. Nothing is sent anywhere.
+- Create PDF (File > Create PDF from files, the start page, Open, Combine and
+  drag and drop): the files become one new document in the order shown in the
+  dialog. Images become a page each (`src/lib/imagepdf.ts`): JPEG bytes go
+  into the PDF unchanged and the page is turned by the EXIF orientation; PNG
+  keeps its pixels; TIFF (`src/lib/tiff.ts`) gives a page per frame, passing
+  CCITT fax and JPEG data straight through and unpacking uncompressed,
+  PackBits, LZW and Deflate data; WebP, GIF, BMP and AVIF are decoded by the
+  browser; HEIC is decoded by Windows (WIC, `decode_image`) in the desktop app.
+  The page is the image's size at its stated resolution (96 dpi if none), or
+  Letter/A4 with margins, turned to match the image. Text and Markdown are laid
+  out by `src/lib/textpdf.ts` with the bundled fonts. Word, Excel and
+  PowerPoint files go to `office_convert` in `src-tauri/src/convert.rs`:
+  Microsoft Office through COM (`ExportAsFixedFormat`, macros disabled, a dummy
+  password so protected files fail instead of asking), or LibreOffice headless
+  with its own profile when that Office program isn't installed. Each
+  conversion runs on its own thread in a temporary folder that is deleted
+  afterwards; after 120 seconds the Office instance Folio started (never one
+  the user has open) or the LibreOffice process tree is ended.
 
 ## Known limits
 
@@ -366,6 +384,13 @@ them together (here `eng+deu`). Language codes are listed in
 - OCR reads upright text only; pages scanned sideways should be rotated in the
   scan first. Recognized text gives no font information, so Edit mode sets
   rewritten scan text in Helvetica, sized and stretched to match.
+- Create PDF: Word, Excel and PowerPoint files need the desktop app with
+  Microsoft Office or LibreOffice installed (a CSV without either is laid out
+  as plain text). Markdown covers headings, emphasis, links, lists, quotes,
+  code, rules and pipe tables; images in Markdown show as their alt text, and
+  HTML is dropped. TIFFs with old-style JPEG, floating-point samples or BigTIFF
+  aren't read. The LibreOffice path is untested on Windows so far (it wasn't
+  installed on the machine Create PDF was built on).
 
 ## Layout
 
@@ -399,6 +424,11 @@ them together (here `eng+deu`). Language codes are listed in
   how recognized words join the page text, and the invisible text layer on save
 - `test/`: the regression suite; `fixtures.ts` builds its PDFs, `helpers.ts`
   opens, edits and saves them through the app's own code and reads them back
+- `src/lib/create.ts`: Create PDF (what each file needs, converting in order);
+  `src/lib/sources.ts` file kinds, `src/lib/imagepdf.ts` and `src/lib/tiff.ts`
+  images, `src/lib/textpdf.ts` text and Markdown,
+  `src/components/CreatePdf.tsx` the dialog, `src-tauri/src/convert.rs` Office,
+  LibreOffice and WIC
 - `scripts/make-samples.mjs`: generates the test PDFs in `public/samples/`,
   including a scanned document, a page wrapped in form XObjects and a 500-page
   document. Open one with `?file=/samples/sample.pdf`.

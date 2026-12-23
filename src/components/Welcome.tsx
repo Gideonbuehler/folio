@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { FilePlus2, Files, FileText, FolderOpen, ShieldCheck, X } from 'lucide-react';
-import { combinePdfs, newBlankDocument, openPdf, openRecent } from '../lib/commands';
+import { FileInput, FilePlus2, Files, FileText, FolderOpen, ShieldCheck, X } from 'lucide-react';
+import { combinePdfs, createPdfFromFiles, newBlankDocument, openPdf, openRecent } from '../lib/commands';
 import { clearRecent, loadRecent, removeRecent, useRecent, visibleRecent } from '../lib/recent';
 import { MOD } from '../lib/util';
 import { IconButton } from './ui';
@@ -23,12 +23,15 @@ export function Welcome() {
           <button type="button" className="btn btn-lg" onClick={combinePdfs}>
             <Files size={18} /> Combine files
           </button>
+          <button type="button" className="btn btn-lg" onClick={createPdfFromFiles}>
+            <FileInput size={18} /> Create PDF
+          </button>
           <button type="button" className="btn btn-lg" onClick={newBlankDocument}>
             <FilePlus2 size={18} /> Blank document
           </button>
         </div>
         <p className="drop-hint">
-          or drop a PDF anywhere · <kbd>{MOD}+O</kbd>
+          or drop a PDF, image, Office or text file anywhere · <kbd>{MOD}+O</kbd>
         </p>
         <OutForSignature />
         <RecentFiles />

@@ -29,6 +29,8 @@ import { startRecent } from './lib/recent';
 import { startUpdates } from './lib/updates';
 import type { Picked } from './lib/files';
 import { insertImageFile } from './lib/images';
+import { isPdfFile, isPlaceableImage } from './lib/sources';
+import { insertConverted, startCreate } from './lib/create';
 import { uid } from './lib/util';
 import { Header } from './components/Header';
 import { TabBar } from './components/TabBar';
@@ -508,15 +510,22 @@ function Busy() {
 function DropOverlay() {
   const hasDoc = useStore((s) => s.pages.length > 0);
   const [active, setActive] = useState(false);
-  const [count, setCount] = useState(0);
+  const [drag, setDrag] = useState({ count: 0, pdfs: 0 });
   const depth = useRef(0);
 
   useEffect(() => {
-    const isPdfDrag = (e: DragEvent) => [...(e.dataTransfer?.items ?? [])].some((i) => i.kind === 'file' && (i.type === 'application/pdf' || i.type === ''));
+    const fileItems = (e: DragEvent) => [...(e.dataTransfer?.items ?? [])].filter((i) => i.kind === 'file');
+    // Images dropped on an open document are placed on the page where they land (see Viewer);
+    // anything else, or anything on the start page, brings up the drop zones.
+    const wanted = (e: DragEvent) => {
+      const items = fileItems(e);
+      return items.length > 0 && (!get().pages.length || items.some((i) => !isPlaceableImage(i.type)));
+    };
     const enter = (e: DragEvent) => {
-      if (!isPdfDrag(e)) return;
+      if (!wanted(e)) return;
       depth.current++;
-      setCount([...(e.dataTransfer?.items ?? [])].filter((i) => i.kind === 'file').length);
+      const items = fileItems(e);
+      setDrag({ count: items.length, pdfs: items.filter((i) => i.type === 'application/pdf').length });
       setActive(true);
     };
     const leave = () => {
@@ -524,12 +533,12 @@ function DropOverlay() {
       if (!depth.current) setActive(false);
     };
     const over = (e: DragEvent) => {
-      if (isPdfDrag(e)) e.preventDefault();
+      if (wanted(e)) e.preventDefault();
     };
     const drop = (e: DragEvent) => {
       depth.current = 0;
       setActive(false);
-      if (!isPdfDrag(e)) return;
+      if (!wanted(e)) return;
       e.preventDefault();
       if (!get().pages.length) void handleFiles(e, 'open');
     };
@@ -546,6 +555,7 @@ function DropOverlay() {
   }, []);
 
   if (!active) return null;
+  const { count, pdfs } = drag;
   const zone = (mode: DropMode, icon: React.ReactNode, title: string, text: string) => (
     <div
       className="drop-zone"
@@ -567,9 +577,11 @@ function DropOverlay() {
       <span>{text}</span>
     </div>
   );
+  // MIME types are only a hint while dragging (some files have none); the drop decides.
+  const openText = pdfs === count ? (count > 1 ? 'Each file in its own tab' : 'In a new tab') : pdfs ? 'PDFs in their own tabs, other files as a new PDF' : 'As a new PDF';
   return (
     <div className="drop-overlay">
-      {zone('open', <FolderOpen size={28} />, hasDoc ? 'Open' : 'Drop to open', count > 1 ? 'Each file in its own tab' : 'In a new tab')}
+      {zone('open', <FolderOpen size={28} />, hasDoc ? 'Open' : 'Drop to open', openText)}
       {count > 1 && zone('combine', <Files size={28} />, 'Combine', 'Merge the files into one document')}
       {hasDoc && zone('insert', <FilePlus2 size={28} />, 'Insert pages', `Add after page ${get().currentPage + 1}`)}
     </div>
@@ -587,17 +599,22 @@ async function handleFiles(e: DragEvent, mode: DropMode) {
   // joins the recent files. It has to be asked for while the drop event lasts. (The desktop app
   // saves by path instead.)
   const handles = isDesktop ? [] : items.map((i) => i.getAsFileSystemHandle?.().catch(() => null) ?? Promise.resolve(null));
-  const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
-  const images = files.filter((f) => f.type.startsWith('image/'));
-  if (images.length && get().pages.length) images.forEach((f) => insertImageFile(f));
   const picked: Picked[] = [];
   for (let k = 0; k < files.length; k++) {
-    if (!isPdf(files[k])) continue;
-    const h = await handles[k];
+    const h = isPdfFile(files[k]) ? await handles[k] : null;
     picked.push({ file: files[k], handle: h?.kind === 'file' ? (h as FileSystemFileHandle) : null });
   }
   if (!picked.length) return;
-  if (mode === 'insert') await insertDocuments(picked, get().currentPage + 1);
-  else if (mode === 'combine') await openDocuments(picked);
-  else await openFiles(picked);
+  const pdfs = picked.filter((p) => isPdfFile(p.file));
+  if (mode === 'insert') {
+    const at = get().currentPage + 1;
+    const placeable = files.filter((f) => isPlaceableImage(f.type));
+    const others = files.filter((f) => !isPdfFile(f) && !isPlaceableImage(f.type));
+    placeable.forEach((f) => insertImageFile(f));
+    if (others.length) await insertConverted(others, at);
+    if (pdfs.length) await insertDocuments(pdfs, at);
+  } else if (mode === 'combine') {
+    if (pdfs.length === picked.length) await openDocuments(pdfs);
+    else await startCreate(files);
+  } else await openFiles(picked);
 }
