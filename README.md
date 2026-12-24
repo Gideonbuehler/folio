@@ -54,7 +54,7 @@ To uninstall, use Settings > Apps > Installed apps.
   fields for you, named after their labels.
 - **Smart fields.** Numbers, currency, percentages, dates, phone numbers and
   email addresses are checked and formatted as you type, and totals add
-  themselves up. The same rules work in Acrobat.
+  themselves up. The rules are saved in the standard form Acrobat uses.
 - **Form data.** Export what was filled in as CSV or JSON, fill a form from
   such a file, or make one filled PDF for each row of a spreadsheet.
 - **Sign with a certificate.** Digitally sign with your digital ID (.pfx or
