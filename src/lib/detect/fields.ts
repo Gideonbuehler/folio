@@ -348,7 +348,7 @@ function roundedBoxes(h: Rule[], v: Rule[], cells: Cell[]): Cell[] {
 }
 
 /**
- * Bands between two rules of the same length whose ends are left open, as on
+ * Bands between two rules of about the same length whose ends are left open, as on
  * tax forms; upright lines divide them into cells.
  */
 function openBands(h: Rule[], v: Rule[], cells: Cell[], pageWidth: number): Cell[] {
@@ -359,7 +359,9 @@ function openBands(h: Rule[], v: Rule[], cells: Cell[], pageWidth: number): Cell
     if (!bottom || bottom.at - top.at > 110) continue;
     const a = Math.max(top.a, bottom.a);
     const b = Math.min(top.b, bottom.b);
-    if (Math.abs(top.a - bottom.a) > 4 || Math.abs(top.b - bottom.b) > 4) continue;
+    const [da, db] = [Math.abs(top.a - bottom.a), Math.abs(top.b - bottom.b)];
+    // One of them may go on over a margin with a part's name.
+    if (Math.min(da, db) > 4 || Math.max(da, db) > Math.max(4, 0.06 * (b - a))) continue;
     const at = [a, ...v.filter((l) => l.at > a + 6 && l.at < b - 6 && l.a < top.at + JOIN && l.b > bottom.at - JOIN).map((l) => l.at).sort((x, y) => x - y), b];
     // Two short lines above each other are lines to write on, not a box.
     if (at.length === 2 && b - a < 0.6 * pageWidth) continue;
@@ -486,7 +488,9 @@ function findCells(f: Finder, used: Set<unknown>) {
     { a: s.y, b: b2(s), at: s.x, t: 0.5 },
     { a: s.y, b: b2(s), at: r2(s), t: 0.5 },
   ]);
-  const h = [...marks.h.filter((r) => !textRule(f, r)), ...edges];
+  // With a side going down from each end, a line close under a label is the top of a box.
+  const side = (x: number, y: number) => marks.v.some((l) => Math.abs(l.at - x) < JOIN && Math.abs(l.a - y) < JOIN && l.b > y + 8);
+  const h = [...marks.h.filter((r) => !textRule(f, r) || (side(r.a, r.at) && side(r.b, r.at))), ...edges];
   const v = [...marks.v, ...sides];
   const closed = gridCells(h, v);
   closed.push(...roundedBoxes(h, v, closed));
@@ -526,6 +530,9 @@ function findCells(f: Finder, used: Set<unknown>) {
     if (!segs.length) {
       // Between two rules with open ends, an empty band is a line to write on.
       if (c.open && !grid.left(c) && !grid.right(c)) continue;
+      // The corner between a table's column and row headings.
+      const heads = [grid.right(c), grid.down(c)];
+      if (!c.open && !grid.left(c) && !grid.up(c) && heads.every((o) => o && !grid.empty(o)) && grid.down(heads[0]!)) continue;
       const label = cellLabel(f, grid, c);
       // In a table, a cell without headings isn't asked for, unless recognition couldn't read them.
       if (!label && !grid.printed.has(grid.left(c)!) && (grid.left(c) || grid.right(c) || grid.up(c) || grid.down(c))) continue;
@@ -658,7 +665,7 @@ function labelledCell(f: Finder, grid: Grid, c: Cell, segs: Seg[], inner: Rect, 
     const end = i + 1 < line.length ? line[i + 1].x1 - 4 : c.x + c.w - 1.6;
     const room = end - s.x2 - 3;
     if (room < 36 || !(/:\s*$/.test(s.text) || ASKS.test(s.text)) || s.text.length > 70) continue;
-    if (!/:\s*$/.test(s.text) && (room < 0.3 * c.w || c.w < 90) && !SIGNATURE.test(s.text)) continue;
+    if (!/:\s*$/.test(s.text) && (room < (0.3 / line.length) * c.w || c.w < 90) && !SIGNATURE.test(s.text)) continue;
     used.add(c);
     const high = Math.min(c.h - 2.6, Math.max(12, s.size * 1.7));
     f.text({ x: s.x2 + 3, y: Math.max(c.y + 1.3, Math.min(b2(c) - 1.3 - high, s.base + s.size * 0.35 - high)), w: room, h: high }, s.text);
@@ -698,12 +705,18 @@ function findLines(f: Finder, cells: Cell[], used: Set<unknown>) {
   const inLetters = (r: Rule) =>
     f.segs.some((s) => r.at < s.base - s.size * 0.2 && r.at > s.base - s.size && r.a > s.x1 - 2 && r.b < s.x2 + 2) ||
     inp.words.some((w) => /[\p{L}\p{N}]/u.test(w.text) && !/_{3}/.test(w.text) && r.at < w.base - 0.5 && r.at > w.base - w.size && r.a > w.x - 2 && r.b < w.x + w.w + 2);
+  const leader = (w: Word) => /^[.…·]{8,}$/.test(w.text);
+  // Dots that lead to a page number or a price aren't there to be filled in.
+  const leads = (w: Word) => {
+    const after = inp.words.filter((o) => Math.abs(o.base - w.base) < 3 && o.x > w.x + 8).sort((a, b) => a.x - b.x);
+    return after.length > 0 && !leader(after[after.length - 1]);
+  };
   const dots: Rule[] = inp.words
-    .filter((w) => /^[.…·]{8,}$/.test(w.text) && w.w > 30 && !inp.words.some((o) => o !== w && Math.abs(o.base - w.base) < 3 && o.x > w.x + 8) && !cells.some((c) => c.x > w.x && inside(c, c.x, w.base - 2)))
-    .map((w) => ({ a: w.x, b: w.x + w.w, at: w.base, t: 0.5 }));
+    .filter((w) => leader(w) && w.w > 30 && !leads(w) && !cells.some((c) => c.x > w.x && inside(c, c.x, w.base - 2)))
+    .map((w) => ({ a: w.x, b: w.x + w.w, at: w.base, t: w.size * 0.22 }));
   // A line much heavier than the others divides the page.
   const widths = marks.h.filter((r) => r.b - r.a >= 15).map((r) => r.t).sort((a, b) => a - b);
-  const heavy = Math.max(1.3, (widths[widths.length >> 2] ?? 0) + 0.5);
+  const heavy = Math.max(1.4, (widths[widths.length >> 2] ?? 0) + 0.5);
   const divides = (r: Rule) => r.t > heavy && r.b - r.a > 0.5 * (pageRight - pageLeft) && !f.segs.some((s) => /:\s*$/.test(s.text) && s.x1 < r.a + 12 && Math.abs(s.base - r.at) < 6);
   // So does the one under a section's title, close below such a line.
   const dividers = marks.h.filter(divides);
@@ -765,7 +778,7 @@ function findLines(f: Finder, cells: Cell[], used: Set<unknown>) {
   const open = blanks.filter((b) => !b.left && (b.over || b.under));
   const lacksOver = open.filter((b) => !b.over).length;
   const lacksUnder = open.filter((b) => !b.under).length;
-  const isCaption = (b: Blank) => !!b.under && b.under.top - b.r.at < Math.max(7, b.under.size) && !f.heading(b.under) && b.under.text.length < 70 && !isSentence(b.under.text);
+  const isCaption = (b: Blank) => !!b.under && b.under.top - b.r.at < (ASKS.test(b.under.text) ? 13 : Math.max(7, b.under.size)) && !f.heading(b.under) && b.under.text.length < 70 && !isSentence(b.under.text);
 
   const joined = (x1: number, x2: number, y: number) => inp.words.some((w) => w.x > x1 - 3 && w.x + w.w < x2 + 3 && Math.abs(w.base - y) < 6 && /^[-–—/().]+$/.test(w.text));
 
@@ -781,6 +794,8 @@ function findLines(f: Finder, cells: Cell[], used: Set<unknown>) {
       const over = b.over && !f.heading(b.over) && b.over.x1 < b.r.a + 0.4 * width ? b.over : null;
       label = lacksOver > lacksUnder ? (under ?? over) : lacksUnder > lacksOver ? (over ?? under) : (under ?? over);
       if (label === over && over && (over.text.length > 110 || /[\p{L}\d)]\.$/u.test(over.text))) label = null;
+      // "____ I have read the rules.": a place for initials before what they agree to.
+      label ??= f.segs.find((s) => s.x1 > b.r.b - 1 && s.x1 < b.r.b + 12 && Math.abs(s.base - b.r.at) < 5) ?? null;
     }
     const stacked: boolean = !!prev && Math.abs(prev.b.r.a - b.r.a) < 6 && Math.abs(prev.b.r.b - b.r.b) < 8 && b.r.at - prev.b.r.at < 46 && b.r.at - prev.b.r.at > 9;
     // The rest of an answer that started further right on the line above.

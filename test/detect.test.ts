@@ -87,6 +87,72 @@ describe('Blanks of a flat form', () => {
     expect(await detect(scan.bytes, { ocr: scan.ocr })).toEqual([]);
   });
 
+  /** A page drawn with lines and text, measured from the top left. */
+  async function drawn(paint: (line: (x1: number, y1: number, x2: number, y2: number) => void, text: (s: string, x: number, y: number, size?: number) => void) => void) {
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage([612, 792]);
+    const font = await pdf.embedFont('Helvetica');
+    paint(
+      (x1, y1, x2, y2) => page.drawLine({ start: { x: x1, y: 792 - y1 }, end: { x: x2, y: 792 - y2 }, thickness: 0.8 }),
+      (s, x, y, size = 10) => page.drawText(s, { x, y: 792 - y, size, font }),
+    );
+    return (await detect(await pdf.save())).map((d) => `${d.name}${d.comb ? ` [${d.comb}]` : ''}${d.kind === 'signature' ? ' (signature)' : ''}`);
+  }
+
+  it('fills dotted lines in, but not the ones that lead to a page number', async () => {
+    const dots = '.'.repeat(50);
+    const names = await drawn((_, text) => {
+      text(`Full name ${dots} Nickname ${dots}`, 50, 100);
+      text(`Address ${dots}${dots}`, 50, 124);
+      text(`Getting started ${dots} 12`, 50, 200);
+      text(`Soup of the day ${dots} $5.75`, 50, 224);
+    });
+    expect(names).toEqual(['Full name', 'Nickname', 'Address']);
+  });
+
+  it('leaves the corner between row and column headings empty', async () => {
+    const names = await drawn((line, text) => {
+      text('Parents', 50, 92);
+      for (const y of [100, 124, 148, 172]) line(50, y, 500, y);
+      for (const x of [50, 180, 340, 500]) line(x, 100, x, 172);
+      text('Mother', 230, 116);
+      text('Father', 390, 116);
+      text('Phone', 56, 140);
+      text('E-mail', 56, 164);
+    });
+    expect(names).toEqual(['Phone Mother', 'Phone Father', 'E-mail Mother', 'E-mail Father']);
+  });
+
+  it('reads what stands after a blank, or lower under it', async () => {
+    const names = await drawn((line, text) => {
+      text('________ I have read the rules.', 50, 100);
+      text('________ I agree to be photographed.', 50, 122);
+      line(50, 220, 300, 220);
+      line(340, 220, 480, 220);
+      text('Signature of guardian', 50, 238, 8);
+      text('Date', 340, 238, 8);
+    });
+    expect(names).toEqual(['I have read the rules', 'I agree to be photographed', 'Signature of guardian (signature)', 'Date']);
+  });
+
+  it('tells the top of a box from an underline', async () => {
+    const names = await drawn((line, text) => {
+      text('Social security number', 100, 97.5, 10);
+      for (const [x, n] of [
+        [100, 3],
+        [160, 2],
+        [205, 4],
+      ]) {
+        line(x, 100, x + n * 14, 100);
+        line(x, 118, x + n * 14, 118);
+        for (let k = 0; k <= n; k++) line(x + k * 14, 100, x + k * 14, 118);
+      }
+      text('Underlined words', 100, 200);
+      line(100, 202, 178, 202);
+    });
+    expect(names).toEqual(['Social security number [3]', 'Social security number 2 [2]', 'Social security number 3 [4]']);
+  });
+
   it('makes short, distinct names out of labels', () => {
     expect(cleanLabel('  7a. Wages, tips ($):')).toBe('Wages, tips');
     expect(cleanLabel('Address (number and street) ........')).toBe('Address');
