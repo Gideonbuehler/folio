@@ -870,6 +870,22 @@ function findChoices(f: Finder, used: Set<unknown>) {
     return { ...m, y, right: right ?? null, left: left ?? null, label: right ?? (left && m.r.x - left.x2 < 20 ? left : null) };
   });
   type Item = (typeof items)[number];
+  // In a table, a box without words of its own stands for its column's heading.
+  const heads = new Map<Item, string>();
+  for (const it of items) {
+    if (it.label || heads.has(it)) continue;
+    const row = items.filter((o) => !o.label && Math.abs(o.y - it.y) < 4).sort((a, b) => a.r.x - b.r.x);
+    if (row.length < 2) continue;
+    const apart = Math.min(...row.slice(1).map((o, i) => o.r.x - row[i].r.x));
+    const above = f.segs.filter((s) => s.bottom < it.r.y + 2 && s.bottom > it.r.y - 420 && s.x2 - s.x1 < apart * 1.3).sort((a, b) => b.base - a.base);
+    for (const base of new Set(above.map((s) => s.base))) {
+      const line = above.filter((s) => Math.abs(s.base - base) < 3);
+      const over = row.map((o) => line.find((s) => Math.abs((s.x1 + s.x2) / 2 - o.r.x - o.r.w / 2) < apart * 0.3 || Math.abs(s.x1 - o.r.x) < 4));
+      if (over.some((s) => !s) || new Set(over).size < row.length) continue;
+      row.forEach((o, i) => heads.set(o, over[i]!.text));
+      break;
+    }
+  }
   // Rows of marks, each with the question before it.
   const groups: { items: Item[]; prompt: Seg | null }[] = [];
   for (const it of items) {
@@ -897,13 +913,13 @@ function findChoices(f: Finder, used: Set<unknown>) {
     const prompt = over && !items.some((i) => i.label === over && !g.items.includes(i)) ? over : null;
     const question = prompt ? cleanLabel(prompt.text) : '';
     for (const it of g.items) {
-      const label = it.label?.text ?? '';
+      const label = it.label?.text ?? heads.get(it) ?? '';
       if (it.round) {
         f.add({ ...it.r, kind: 'radio', label: question || 'Choice', choice: cleanLabel(label) || `Choice ${g.items.indexOf(it) + 1}` });
         continue;
       }
       const own = cleanLabel(label);
-      const vague = !own || GENERIC.test(own) || g.items.filter((o) => cleanLabel(o.label?.text ?? '') === own).length > 1;
+      const vague = !own || GENERIC.test(own) || heads.has(it) || g.items.filter((o) => cleanLabel(o.label?.text ?? '') === own).length > 1;
       f.add({ ...it.r, kind: 'checkbox', label: vague && question ? `${question} ${own}`.trim() : label });
     }
   }

@@ -123,6 +123,23 @@ describe('Blanks of a flat form', () => {
     expect(names).toEqual(['Phone Mother', 'Phone Father', 'E-mail Mother', 'E-mail Father']);
   });
 
+  it('names the boxes of a table after their row and column', async () => {
+    const names = await drawn((line, text) => {
+      ['Mon', 'Tue', 'Wed'].forEach((d, i) => text(d, 200 + i * 80, 100));
+      ['Morning', 'Afternoon'].forEach((r, k) => {
+        text(r, 50, 130 + k * 24);
+        for (let i = 0; i < 3; i++) {
+          const [x, y] = [204 + i * 80, 121 + k * 24];
+          line(x, y, x + 10, y);
+          line(x, y + 10, x + 10, y + 10);
+          line(x, y, x, y + 10);
+          line(x + 10, y, x + 10, y + 10);
+        }
+      });
+    });
+    expect(names).toEqual(['Morning Mon', 'Morning Tue', 'Morning Wed', 'Afternoon Mon', 'Afternoon Tue', 'Afternoon Wed']);
+  });
+
   it('reads what stands after a blank, or lower under it', async () => {
     const names = await drawn((line, text) => {
       text('________ I have read the rules.', 50, 100);
