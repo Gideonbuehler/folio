@@ -41,7 +41,14 @@ To uninstall, use Settings > Apps > Installed apps.
 - **Fill and sign.** Fill in form fields, then draw, type or upload a
   signature and add dates or check marks.
 - **Create forms.** Text fields, check boxes, radio buttons, dropdowns and
-  signature fields that work in any PDF reader.
+  signature fields that work in any PDF reader. Or let Folio find the blank
+  lines, boxes and table cells of a flat form, scans included, and place the
+  fields for you, named after their labels.
+- **Smart fields.** Numbers, currency, percentages, dates, phone numbers and
+  email addresses are checked and formatted as you type, and totals add
+  themselves up. The same rules work in Acrobat.
+- **Form data.** Export what was filled in as CSV or JSON, fill a form from
+  such a file, or make one filled PDF for each row of a spreadsheet.
 - **Sign with a certificate.** Digitally sign with your digital ID (.pfx or
   .p12), and see who signed a document and whether it changed since.
 - **Request signatures.** Place fields for each signer and send the document
