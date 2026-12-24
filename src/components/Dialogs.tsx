@@ -23,6 +23,7 @@ import { AboutDialog, UpdateDialog } from './UpdateDialogs';
 import { CreatePdfDialog } from './CreatePdf';
 import { LinkDialog } from './LinkDialog';
 import { CropDialog } from './CropDialog';
+import { FormDataDialog } from './FormDataDialog';
 import { SplitDialog } from './SplitDialog';
 import { StampDialog } from './Stamps';
 import { BatchDialog } from './Batch';
@@ -63,6 +64,8 @@ export function DialogHost() {
       return <ShortcutsDialog />;
     case 'field':
       return <FieldDialog id={dialog.id} />;
+    case 'formData':
+      return <FormDataDialog name={dialog.name} table={dialog.table} />;
     case 'certSign':
       return <CertSignDialog />;
     case 'signatures':

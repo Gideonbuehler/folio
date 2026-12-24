@@ -77,6 +77,151 @@
   width: 96px;
 }
 
+/* ---------- Filling in fields ---------- */
+
+.field-note {
+  position: absolute;
+  z-index: 6;
+  max-width: 260px;
+  margin: 3px 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #343a46;
+  color: #fff;
+  font: 500 12px/1.35 var(--font);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  pointer-events: none;
+}
+
+.field-note.invalid {
+  background: #c92a2a;
+}
+
+.annotationLayer .textWidgetAnnotation :is(input, textarea)[aria-invalid='true'] {
+  outline: 1.5px solid #e03131;
+  outline-offset: -1px;
+}
+
+.format-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.format-options .row > .field {
+  flex: 1;
+}
+
+.format-sample {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.calc-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calc-fields .row {
+  align-items: center;
+}
+
+.calc-fields .row .input {
+  flex: 1;
+}
+
+.calc-all,
+.calc-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.calc-list {
+  max-height: 168px;
+  overflow: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.calc-list label {
+  padding: 3px 0;
+}
+
+.calc-list label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calc-list p {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* ---------- Fill from data ---------- */
+
+.data-map {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.data-map > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 10px;
+}
+
+.data-map > div + div {
+  border-top: 1px solid var(--border);
+}
+
+.data-map .select {
+  width: 100%;
+}
+
+.data-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.data-column {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.data-column small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.data-problems {
+  font-size: 12.5px;
+}
+
+.data-problems strong {
+  color: var(--danger);
+}
+
+.data-problems ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
 /* ---------- Compare ---------- */
 
 .compare {

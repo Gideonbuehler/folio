@@ -23,16 +23,20 @@ const STEM: Record<FieldKind, string> = {
 const sourceNames = new Map<string, Set<string>>();
 
 /** Reads the existing fields' names so new ones don't collide with them. */
-export function primeFieldNames() {
-  for (const doc of Object.values(get().docs)) {
-    if (sourceNames.has(doc.id)) continue;
-    sourceNames.set(doc.id, new Set());
-    doc.pdf
-      .getFieldObjects()
-      // pdf.js 6 returns a Map; older versions a plain object.
-      .then((f: unknown) => sourceNames.set(doc.id, new Set(f instanceof Map ? [...f.keys()] : Object.keys(f ?? {}))))
-      .catch(() => {});
-  }
+export async function primeFieldNames() {
+  const reading = Object.values(get().docs)
+    .filter((doc) => !sourceNames.has(doc.id))
+    .map((doc) => {
+      sourceNames.set(doc.id, new Set());
+      return (
+        doc.pdf
+          .getFieldObjects()
+          // pdf.js 6 returns a Map; older versions a plain object.
+          .then((f: unknown) => void sourceNames.set(doc.id, new Set(f instanceof Map ? [...f.keys()] : Object.keys(f ?? {}))))
+          .catch(() => {})
+      );
+    });
+  await Promise.all(reading);
 }
 
 export function namesInUse() {

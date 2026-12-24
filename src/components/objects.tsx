@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { MessageSquareText } from 'lucide-react';
 import type { FieldObj, Obj, PageItem, StampObj, TextObj } from '../types';
+import { shownAs } from '../lib/formlogic/format';
 import { arrowHead, cropRect, markupQuads, NOTE_SIZE, rotationMatrix } from '../lib/geometry';
 import { layoutText, LINE_HEIGHT, measureText, TEXT_PAD, useFontsVersion } from '../lib/fonts';
 import { fontStack } from '../lib/fontdb';
@@ -101,14 +102,15 @@ function FieldShape({ o }: { o: FieldObj }) {
   if (signer) return <RequestFieldShape o={o} color={signer.color} who={signer.name.trim() || signer.email || 'Signer'} />;
   const size = o.fontSize || Math.max(5, Math.min(12, (o.kind === 'multiline' ? 12 : o.h * 0.62)));
   const pad = 2;
-  const text = o.kind === 'dropdown' ? o.value || '' : o.kind === 'text' || o.kind === 'multiline' ? o.value || '' : '';
-  const label = o.kind === 'radio' ? `${o.name}: ${o.choice ?? ''}` : o.name;
+  const text = o.kind === 'dropdown' || o.kind === 'multiline' ? o.value || '' : o.kind === 'text' ? shownAs(o.format, o.value || '') : '';
+  const label = o.kind === 'radio' ? `${o.name}: ${o.choice ?? ''}` : o.calc ? `ƒ ${o.name}` : o.name;
   const small = Math.min(7, Math.max(4, o.h * 0.4));
   const round = o.kind === 'radio';
   const r = Math.min(o.w, o.h) / 2;
   return (
     <g data-id={o.id} className="hit-fill form-field">
-      {round ? (
+      <title>{label}</title>
+      {o.bare ? null : round ? (
         <ellipse cx={o.x + o.w / 2} cy={o.y + o.h / 2} rx={o.w / 2 - 0.5} ry={o.h / 2 - 0.5} fill="#fff" stroke="#8c94a1" strokeWidth={1} />
       ) : (
         <rect x={o.x + 0.5} y={o.y + 0.5} width={Math.max(0, o.w - 1)} height={Math.max(0, o.h - 1)} fill="#fff" stroke="#8c94a1" strokeWidth={1} />
@@ -133,7 +135,7 @@ function FieldShape({ o }: { o: FieldObj }) {
             </text>
           ))}
         {!text && o.kind !== 'checkbox' && o.kind !== 'radio' && (
-          <text className="field-label" x={pad} y={o.kind === 'multiline' || o.kind === 'signature' ? pad + small : o.h / 2 + small * 0.35} fontSize={small}>
+          <text className="field-label" x={pad} y={o.kind === 'multiline' || o.kind === 'signature' ? pad + small : o.h / 2 + small * 0.35} style={{ fontSize: small }}>
             {o.kind === 'signature' ? `✎ ${label}` : label}
           </text>
         )}
@@ -144,8 +146,9 @@ function FieldShape({ o }: { o: FieldObj }) {
           </text>
         )}
       </svg>
-      {(o.kind === 'checkbox' || o.kind === 'radio') && (
-        <text className="field-label outside" x={o.x + o.w + 3} y={o.y + o.h / 2 + 2.4} fontSize={6.5}>
+      {/* On a box the form prints itself, the form prints its label too. */}
+      {(o.kind === 'checkbox' || o.kind === 'radio') && !o.bare && (
+        <text className="field-label outside" x={o.x + o.w + 3} y={o.y + o.h / 2 + 2.4} style={{ fontSize: 6.5 }}>
           {label}
         </text>
       )}

@@ -18,6 +18,7 @@ if (import.meta.env.DEV) {
       return buildPdf({ docs: s.docs, pages: s.pages, objects: s.objects, meta: s.meta, ocr: s.ocr, envelope: s.envelope, outline: s.outline });
     }),
     create: () => import('./lib/create'),
+    detect: (pageIds?: string[]) => import('./lib/detect').then(({ detectFormFields }) => detectFormFields(pageIds)),
     recognize: (pageIds?: string[]) => import('./lib/ocr').then(({ recognizeText }) => recognizeText(pageIds)),
     sign: () =>
       Promise.all([import('./lib/prepare'), import('./lib/requests'), import('./lib/signing'), import('./lib/envelope')]).then(([prepare, requests, signing, envelope]) => ({

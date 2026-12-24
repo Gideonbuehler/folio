@@ -1,11 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AnnotationLayer, AnnotationMode, TextLayer, type PDFPageProxy, type RenderTask } from 'pdfjs-dist';
 import type { Obj, PageItem } from '../types';
-import { actions, refreshSearchPage, searchIsStale, useStore } from '../store';
+import { actions, refreshSearchPage, searchIsStale, toast, useStore } from '../store';
 import { displaySize, pageFrame } from '../lib/geometry';
 import { IMAGE_RESOURCES, pageMeasured, viewportFor } from '../lib/pdfjs';
 import { pageText, pageTextKey } from '../lib/pagetext';
 import { linkServiceFor } from '../lib/links';
+import { attachForm } from '../lib/formlogic/fill';
+import { formModel } from '../lib/formlogic/model';
 import { getLive, pageLiveKeys, type LiveRender } from '../lib/live';
 import { ocrKey } from '../lib/ocrModel';
 import { Overlay } from './Overlay';
@@ -22,6 +24,14 @@ export interface Shown {
   keys: Map<string, string>;
   native: Set<string>;
 }
+/** Canvases pdf.js draws form fields on, by annotation id. */
+type AnnotCanvases = Map<string, HTMLCanvasElement>;
+/** Folio never runs a PDF's own scripts, so what they would have worked out stays as it is. */
+const sayUnfollowed = (names: string[]) => {
+  const list = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
+  toast(`This form works out ${list} with a script that Folio doesn’t run. Check ${names.length === 1 ? 'that field' : 'those fields'} yourself.`, 'error');
+};
+
 const NOTHING_SHOWN: Shown = { keys: new Map(), native: new Set() };
 
 interface Props {
@@ -100,6 +110,9 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
   const sourceLive = wanted && live ? live : null;
   const source = sourceLive?.page ?? pdfPage;
   const lastZoom = useRef(zoom);
+  /** The form fields' canvases from the last render, and the layer showing them (which empties its map). */
+  const fieldCanvases = useRef<{ of: PDFPageProxy; map: AnnotCanvases } | null>(null);
+  const annotLayer = useRef<{ of: PDFPageProxy; map: AnnotCanvases; layer: AnnotationLayer } | null>(null);
 
   /* Canvas: rendered off-screen and swapped in, so zooming never flashes blank. */
   useEffect(() => {
@@ -118,7 +131,10 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       const off = document.createElement('canvas');
       off.width = Math.floor(vp.width);
       off.height = Math.floor(vp.height);
-      task = source.render({ canvas: off, viewport: vp, annotationMode: AnnotationMode.ENABLE_FORMS });
+      // Check boxes and read-only fields come on canvases of their own, which the
+      // annotation layer shows according to their state.
+      const drawn: AnnotCanvases = new Map();
+      task = source.render({ canvas: off, viewport: vp, annotationMode: AnnotationMode.ENABLE_FORMS, annotationCanvasMap: drawn });
       try {
         await task.promise;
       } catch {
@@ -131,6 +147,15 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       c.height = off.height;
       c.getContext('2d')!.drawImage(off, 0, 0);
       off.width = off.height = 0;
+      // A live render is another document with other ids: the fields keep what they show.
+      if (source === pdfPage) {
+        fieldCanvases.current = { of: source, map: drawn };
+        const layer = annotLayer.current;
+        if (layer?.of === source) {
+          for (const [id, canvas] of drawn) layer.map.set(id, canvas);
+          layer.layer.refreshCanvases();
+        }
+      }
       firstRender.current = false;
       setRendered(true);
       setShown(sourceLive ? { keys: sourceLive.keys, native: sourceLive.native } : NOTHING_SHOWN);
@@ -212,6 +237,7 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
     if (!pdfPage || !div || !doc) return;
     div.replaceChildren();
     let alive = true;
+    let detach: (() => void) | null = null;
     (async () => {
       // Comments and their popups are Folio's own (see Comments.tsx); attached files still open from here.
       const annotations = (await pdfPage.getAnnotations({ intent: 'display' })).flatMap((a) => {
@@ -221,12 +247,13 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       if (!alive || !annotations.length) return;
       const viewport = viewportFor(pdfPage, page, actions.get().zoom).clone({ dontFlip: true });
       const linkService = linkServiceFor(doc);
+      const map: AnnotCanvases = new Map(fieldCanvases.current?.of === pdfPage ? fieldCanvases.current.map : []);
       const layer = new AnnotationLayer({
         div,
         page: pdfPage,
         viewport,
         accessibilityManager: null,
-        annotationCanvasMap: null,
+        annotationCanvasMap: map,
         annotationEditorUIManager: null,
         structTreeLayer: null,
         commentManager: null,
@@ -249,10 +276,19 @@ export const PageView = memo(function PageView({ page, index, zoom, top, left, o
       // Typing in a form field is a change worth saving.
       div.addEventListener('input', () => actions.set({ dirty: true }));
       div.addEventListener('change', () => actions.set({ dirty: true }));
-      if (alive) setAnnotsDrawn((n) => n + 1);
+      if (!alive) return;
+      annotLayer.current = { of: pdfPage, map, layer };
+      if (fieldCanvases.current?.of === pdfPage) {
+        for (const [id, canvas] of fieldCanvases.current.map) map.set(id, canvas);
+        layer.refreshCanvases();
+      }
+      setAnnotsDrawn((n) => n + 1);
+      const model = await formModel(doc.pdf);
+      if (alive && model) detach = attachForm(div, model, sayUnfollowed);
     })().catch((e) => console.warn('Annotation layer failed', e));
     return () => {
       alive = false;
+      detach?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdfPage, doc, page.index, page.rotation, formsVersion]);

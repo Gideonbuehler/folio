@@ -46,15 +46,22 @@ import {
   Scissors,
   Layers,
   ListOrdered,
+  FormInput,
+  ScanSearch,
+  Braces,
+  TableProperties,
 } from 'lucide-react';
 import { actions, insertBlankPage, redo, setTheme, setTool, setZoom, undo, useStore, zoomStep, ZOOM_STEPS } from '../store';
 import { closeDoc, combinePdfs, createPdfFromFiles, extractPages, insertPdfPages, newBlankDocument, openPdf, openRecent, printDocument, saveDocument } from '../lib/commands';
+import { exportFormData, openFormData } from '../lib/formdata';
 import { compareWith } from '../lib/compare';
 import { openBatch } from '../lib/batch/job';
 import { startCertSign } from '../lib/certflow';
 import { openPrepare } from '../lib/prepare';
 import { clearRecent, useRecent, visibleRecent } from '../lib/recent';
 import { MOD } from '../lib/util';
+import { detectFormFields } from '../lib/detect';
+import { makeFieldsFillable } from '../lib/forms';
 import { recognizeText, useOcr } from '../lib/ocr';
 import { canSaveInPlace } from '../lib/files';
 import { isDesktop } from '../lib/native';
@@ -120,6 +127,12 @@ export function Header() {
       { separator: true },
       { heading: 'Scan & OCR' },
       { label: 'Recognize text', icon: <ScanText size={I} />, disabled: !!useOcr.getState().job, onClick: () => void recognizeText() },
+      { heading: 'Forms' },
+      { label: 'Detect form fields', icon: <ScanSearch size={I} />, onClick: () => void detectFormFields() },
+      { label: 'Make fields fillable', icon: <FormInput size={I} />, disabled: !s.objects.some((o) => o.type === 'field'), onClick: () => void makeFieldsFillable() },
+      { label: 'Fill from CSV or JSON…', icon: <TableProperties size={I} />, onClick: () => void openFormData() },
+      { label: 'Export form data as CSV', icon: <Sheet size={I} />, onClick: () => void exportFormData('csv') },
+      { label: 'Export form data as JSON', icon: <Braces size={I} />, onClick: () => void exportFormData('json') },
       { heading: 'Review' },
       { label: 'Compare with…', icon: <GitCompareArrows size={I} />, onClick: () => void compareWith() },
       { label: 'Comment summary', icon: <ClipboardList size={I} />, onClick: summarize },

@@ -161,8 +161,11 @@ and merging signed copies of signature requests (`requests.ts`). It also covers
 batch runs (`batch.test.ts`: good, encrypted and damaged files in one run,
 cancelling, results that never replace a file), watermarks, page numbers and
 Bates numbers (`pagemarks.test.ts`) and the Explorer entries
-(`explorer.test.ts`). `cargo test --lib` in `src-tauri` checks the command line
-and the write that never replaces a file. `npm run
+(`explorer.test.ts`), and forms: detecting fields on a digital page, on a
+crooked and grainy scan of it and on papers that aren't forms, the field formats
+and calculations with the scripts written for them, and form data in and out.
+`cargo test --lib` in `src-tauri` checks the command line and the write that
+never replaces a file. `npm run
 test:watch` reruns it on every change; `npm run typecheck` checks the app and
 the tests. GitHub Actions runs both on every push and pull request
 (`.github/workflows/test.yml`).
@@ -317,6 +320,37 @@ them together (here `eng+deu`). Language codes are listed in
   real AcroForm fields with appearances, fillable in any reader; "Make fields
   fillable now" does the same in place so you can fill them in Folio straight
   away (Undo turns them back into editable designs).
+- Detect form fields (Tools menu): finds blank lines, dotted lines, empty
+  boxes, digit boxes, check boxes, radio circles and the empty cells of tables,
+  and places designed fields there, named after the label beside, over, under
+  or in the box, or after the row and column. They are ordinary designed
+  fields: adjust or remove them, or undo them all in one step. Existing fields
+  and printed text are never covered. A scan is recognized first, and
+  straightened for the search. Lines and boxes are read from the page as it is
+  drawn (`detect/raster.ts`), so it doesn't matter how the PDF draws them.
+- Formats and checks (a field's properties): number, currency, percentage,
+  date, phone, email, ZIP code, SSN and a maximum length. Folio checks an
+  answer when you leave the field and says what is wrong under it.
+- Calculated fields (a field's properties): sum, product, average, smallest or
+  largest of other fields, or an expression such as `[Qty] * [Price]` with
+  `+ - * /`, parentheses and `round floor ceil abs min max`. They update as
+  you type, can't be typed over, and are worked out in an order in which each
+  one comes after the fields it reads; a circle is refused. "Do the same in
+  the other rows" sets up a whole table.
+- Form scripts: formats, checks and calculations are written as the actions
+  Acrobat's own dialogs write (`AFNumber_Format`, `AFSimple_Calculate` and so
+  on, with the calculation order in `/CO`), so other readers run them. Folio
+  never runs JavaScript from a PDF. It takes the scripts apart with a small
+  grammar that knows these calls and plain arithmetic over fields, and carries
+  out what it understood itself. Anything else stays in the file untouched, and
+  Folio says which fields it doesn't work out.
+- Form data (Tools menu): "Export form data" saves the values as CSV (one row)
+  or JSON. "Fill from CSV or JSON" shows which column goes into which field,
+  lists the values that don't fit, and fills the open form from a row or makes
+  one PDF per row in a folder you pick (a ZIP where the browser can't write to
+  folders). An empty cell empties its field, a field without a column keeps its
+  value, and calculated fields are worked out rather than read. Text a
+  spreadsheet would run as a formula is written with an apostrophe before it.
 - Request signatures (Tools menu): add signers (name and email, in order or
   all at once), pick a signer and place their fields: signature, initials,
   date signed, name, text and check boxes, each tinted in the signer's color.
@@ -538,6 +572,14 @@ them together (here `eng+deu`). Language codes are listed in
 - Batch actions can't open PDFs that need a password; save a copy without one
   first. Protection that only restricts printing or copying doesn't stop a run,
   but the result doesn't carry it (the file's line says so).
+- Detecting fields goes by lines, boxes and words, so check the result before
+  sending a form out. A blank that is only empty space isn't found, a label can
+  be off by one where captions are crowded, and on a scan the names are as good
+  as the recognition. Dotted lines on a scan are usually missed: recognition
+  reads the dots as letters.
+- Form scripts that go beyond the standard formats and arithmetic (looking
+  something up, showing and hiding fields, sending data) don't run in Folio.
+  A field that depends on one keeps the value it has.
 - Export to Word rebuilds text that flows, so it isn't a pixel copy. Charts,
   diagrams and logos become pictures (their labels aren't editable), page-wide
   backgrounds and empty form boxes are left out, merged table cells come back as
@@ -578,6 +620,18 @@ them together (here `eng+deu`). Language codes are listed in
   `src/mail.ts` SMTP or the outbox folder)
 - `src/lib/formfields.ts`: writes designed form fields as AcroForm fields;
   `src/lib/forms.ts` names them and makes them fillable in place
+- `src/lib/detect/`: Detect form fields. `index.ts` the command, `page.ts`
+  gathers a page's words and marks (and straightens a scan), `raster.ts` finds
+  lines, bars, boxes and circles in the drawn page, `fields.ts` decides what is
+  a blank and what it is called. The last one is pure geometry
+- `src/lib/formlogic/`: what fields do while a form is filled. `format.ts`
+  formats and checks, `calc.ts` calculations and the expression grammar,
+  `scripts.ts` writes and reads Acrobat's actions, `model.ts` the fields of an
+  open PDF with their rules and values, `fill.ts` ties them to the inputs on
+  the page, `data.ts` CSV, JSON and matching columns to fields, `batch.ts` one
+  PDF per row. `src/lib/formdata.ts` has the commands,
+  `src/components/FormatOptions.tsx`, `CalcOptions.tsx` and
+  `FormDataDialog.tsx` the dialogs
 - `src/components/Overlay.tsx`: all on-page interaction (tools, Edit mode, selection)
 - `src/lib/threads.ts`: comments as threads: reading a file's comments from
   pdf.js's annotation data, and merging them with Folio's own; `comments.ts`

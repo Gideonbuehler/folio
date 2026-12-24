@@ -11,6 +11,7 @@ import {
   PDFHexString,
   PDFString,
   PDFStream,
+  PDFContext,
   PDFObject,
   PDFObjectCopier,
   PDFTextField,
@@ -46,6 +47,7 @@ import {
 import { AnnotationMode } from 'pdfjs-dist';
 import type { Bookmark, CropBox, DocMeta, FillObj, ImageObj, Matrix, Obj, PageItem, Rect, SourceDoc, StampObj, TextObj } from '../types';
 import { applyMatrix, arrowHead, invertMatrix, markupQuads, NOTE_SIZE, objBounds } from './geometry';
+import { calcOrder, inputsOf, readCalc } from './formlogic/calc';
 import { firstBaseline, layoutText, LINE_HEIGHT, measureText, TEXT_PAD } from './fonts';
 import { covers, faceBytes, fontChain, ignorable, loadFontsFor, splitRuns, uncovered, type Face } from './fontdb';
 import { analyzePage, ContentEdits, isolateImage, mul, overlap, quadRect, silenceRun, wrapInTransform, type ImageHit } from './content';
@@ -1317,7 +1319,60 @@ function rebuildAcroForm(out: PDFDocument, pages: PDFPage[], sources: Map<string
     }
     break;
   }
+  const order = calculationOrder(ctx, roots, [...sources.values()]);
+  if (order.length) acro.set(PDFName.of('CO'), ctx.obj(order));
   out.catalog.set(PDFName.of('AcroForm'), ctx.register(acro));
+}
+
+/** Every field below these, with its full name. */
+function* fieldsBelow(ctx: PDFContext, refs: PDFObject[], prefix = '', depth = 0): Generator<{ name: string; ref: PDFRef; dict: PDFDict }> {
+  for (const ref of refs) {
+    const dict = ctx.lookup(ref);
+    if (!(ref instanceof PDFRef) || !(dict instanceof PDFDict) || depth > 32) continue;
+    const t = dict.lookup(PDFName.of('T'));
+    // Kids without a name of their own are the field's widgets.
+    if (!(t instanceof PDFString || t instanceof PDFHexString)) continue;
+    const name = prefix ? `${prefix}.${t.decodeText()}` : t.decodeText();
+    yield { name, ref, dict };
+    const kids = dict.lookup(PDFName.of('Kids'));
+    if (kids instanceof PDFArray) yield* fieldsBelow(ctx, kids.asArray(), name, depth + 1);
+  }
+}
+
+/**
+ * Acrobat only runs the calculations listed in the form's calculation order.
+ * The new one follows the sources', by field name. A source without one lost it
+ * (files saved by earlier versions of Folio did), so all its calculations count.
+ */
+function calculationOrder(ctx: PDFContext, roots: PDFRef[], sources: PDFDocument[]): PDFRef[] {
+  const calculated = new Map<string, PDFRef[]>();
+  for (const { name, ref, dict } of fieldsBelow(ctx, roots)) {
+    const aa = dict.lookup(PDFName.of('AA'));
+    if (aa instanceof PDFDict && aa.has(PDFName.of('C'))) calculated.set(name, [...(calculated.get(name) ?? []), ref]);
+  }
+  if (!calculated.size) return [];
+  const names = new Set<string>();
+  for (const src of sources) {
+    const form = src.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict);
+    const fields = form?.lookup(PDFName.of('Fields'));
+    if (!form || !(fields instanceof PDFArray)) continue;
+    const all = [...fieldsBelow(src.context, fields.asArray())];
+    const co = form.lookup(PDFName.of('CO'));
+    if (co instanceof PDFArray && co.size()) {
+      const byRef = new Map(all.map((f) => [f.ref.tag, f.name]));
+      for (const ref of co.asArray()) if (ref instanceof PDFRef && byRef.has(ref.tag)) names.add(byRef.get(ref.tag)!);
+    } else {
+      const reads = all.map((f) => {
+        const js = src.context.lookup((f.dict.lookup(PDFName.of('AA')) as PDFDict | undefined)?.lookup?.(PDFName.of('C')));
+        const text = js instanceof PDFDict ? js.lookup(PDFName.of('JS')) : null;
+        const p = text instanceof PDFString || text instanceof PDFHexString ? readCalc(text.decodeText()) : null;
+        return [f.name, p ? inputsOf(p) : []] as [string, string[]];
+      });
+      const { order, circular } = calcOrder(new Map(reads));
+      for (const n of [...order, ...circular]) names.add(n);
+    }
+  }
+  return [...names].flatMap((n) => calculated.get(n) ?? []);
 }
 
 /* ------------------------------------------------------------------ */

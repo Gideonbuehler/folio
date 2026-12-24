@@ -8,15 +8,18 @@ import {
   endText,
   fill,
   moveText,
+  PDFArray,
   PDFCheckBox,
   PDFDocument,
   PDFDropdown,
   PDFField,
   PDFFont,
+  PDFForm,
   PDFHexString,
   PDFName,
   PDFPage,
   PDFRadioGroup,
+  PDFString,
   PDFTextField,
   rectangle,
   rgb,
@@ -30,6 +33,9 @@ import {
   type PDFOperator,
 } from '@cantoo/pdf-lib';
 import type { FieldKind, FieldObj, Matrix, Rect } from '../types';
+import { calcOrder, calcScript, calculate, inputsOf, programOf, renameInputs, type Program } from './formlogic/calc';
+import { parseInput, showValue, type FieldFormat } from './formlogic/format';
+import { formatScripts, type FieldScripts } from './formlogic/scripts';
 import { applyMatrix, invertMatrix } from './geometry';
 import { hexToRgb } from './util';
 
@@ -60,6 +66,9 @@ function userRect(r: Rect, m: Matrix) {
   return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
+/** Fields without a border and background; a signer's fields always show theirs. */
+const isBare = (e: FieldEntry) => !!e.o.bare && !e.signer;
+
 /**
  * Options for pdf-lib's addToPage that land the widget exactly on `r` (user
  * space) with its content turned upright for a page rotated by `rot`.
@@ -67,10 +76,12 @@ function userRect(r: Rect, m: Matrix) {
  */
 function placement(e: FieldEntry) {
   const color = e.signer ? rgb(...hexToRgb(e.signer.color)) : BORDER;
+  const bare = isBare(e);
   const R = userRect(e.o, e.m);
   const rot = rotationOf(e.m);
-  const b = BORDER_WIDTH / 2;
-  const upright = rot % 180 === 0 ? { width: R.w - BORDER_WIDTH, height: R.h - BORDER_WIDTH } : { width: R.h - BORDER_WIDTH, height: R.w - BORDER_WIDTH };
+  const line = bare ? 0 : BORDER_WIDTH;
+  const b = line / 2;
+  const upright = rot % 180 === 0 ? { width: R.w - line, height: R.h - line } : { width: R.h - line, height: R.w - line };
   const anchor =
     rot === 90 ? { x: R.x + R.w - b, y: R.y + b } : rot === 180 ? { x: R.x + R.w - b, y: R.y + R.h - b } : rot === 270 ? { x: R.x + b, y: R.y + R.h - b } : { x: R.x + b, y: R.y + b };
   return {
@@ -78,9 +89,10 @@ function placement(e: FieldEntry) {
     width: Math.max(1, upright.width),
     height: Math.max(1, upright.height),
     rotate: degrees(rot),
-    borderColor: color,
-    borderWidth: BORDER_WIDTH,
-    backgroundColor: rgb(1, 1, 1),
+    // Spelled out even when there is none: pdf-lib fills in what is left out.
+    borderColor: bare ? undefined : color,
+    borderWidth: line,
+    backgroundColor: bare ? undefined : rgb(1, 1, 1),
     textColor: rgb(0, 0, 0),
   };
 }
@@ -149,23 +161,99 @@ export function addFormFields(doc: PDFDocument, entries: FieldEntry[], warnings:
     else groups.set(key, [e]);
     names.set(e.o.id, name);
   }
+  const calcs = calculations(form, groups, names, taken, warnings);
   if (renamed.size) warnings.add(`Form fields with names already in use were renamed (${[...renamed].join(', ')}).`);
 
   for (const [key, list] of groups) {
     const name = key.slice(key.indexOf(':') + 1);
     const first = list[0].o;
     try {
-      writeField(doc, form, font, name, first.kind, list, warnings);
+      writeField(doc, form, font, name, first.kind, list, warnings, calcs.get(name));
     } catch (e) {
       console.warn('Form field not written', e);
       warnings.add(`The form field "${name}" could not be created.`);
       for (const e of list) names.delete(e.o.id);
+      calcs.delete(name);
     }
+  }
+  if (calcs.size) {
+    // The order Acrobat works them out in; those the document had come first.
+    const key = PDFName.of('CO');
+    const order = form.acroForm.dict.lookupMaybe(key, PDFArray) ?? doc.context.obj([]);
+    for (const name of calcs.keys()) order.push(form.getField(name).ref);
+    form.acroForm.dict.set(key, order);
   }
   return names;
 }
 
-function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, font: PDFFont, name: string, kind: FieldKind, list: FieldEntry[], warnings: Set<string>) {
+interface Calculated {
+  program: Program;
+  /** What it comes to with the values the fields start with; nothing while they are empty. */
+  start: string;
+}
+
+/** The calculations of the new fields, in the order to work them out, reading the fields' names in the file. */
+function calculations(form: PDFForm, groups: Map<string, FieldEntry[]>, names: Map<string, string>, taken: Set<string>, warnings: Set<string>) {
+  const out = new Map<string, Calculated>();
+  const written = new Map<string, FieldObj>();
+  const renames = new Map<string, string>();
+  for (const [key, list] of groups) {
+    written.set(key.slice(key.indexOf(':') + 1), list[0].o);
+    for (const e of list) renames.set(e.o.name.trim(), names.get(e.o.id)!);
+  }
+  const known = [...taken, ...written.keys()];
+  const programs = new Map<string, Program>();
+  for (const [name, o] of written) {
+    if (!o.calc || o.kind !== 'text') continue;
+    let p = programOf(o.calc);
+    if (p) p = renameInputs(p, (n) => renames.get(n) ?? n);
+    const gone = p ? inputsOf(p).filter((n) => !known.some((k) => k === n || k.startsWith(`${n}.`))) : [];
+    // A list goes on without the fields that were deleted since; an expression can't.
+    if (p && 'op' in p && gone.length) p = { ...p, fields: p.fields.filter((n) => !gone.includes(n)) };
+    if (gone.length) warnings.add(`The calculation of "${name}" uses fields that no longer exist (${gone.join(', ')}).`);
+    if (p && inputsOf(p).length && ('op' in p || !gone.length)) programs.set(name, p);
+    else warnings.add(`"${name}" could not be set up to calculate.`);
+  }
+  const { order, circular } = calcOrder(new Map([...programs].map(([name, p]) => [name, inputsOf(p)])));
+  if (circular.length) warnings.add(`Fields that depend on each other can't be calculated (${circular.join(', ')}).`);
+
+  const start = (name: string) => {
+    const o = written.get(name);
+    if (out.has(name)) return out.get(name)!.start;
+    if (o) return o.kind === 'text' ? acceptDefault(o.format, o.value ?? '') : o.kind === 'dropdown' ? (o.value ?? '') : '';
+    const f = form.getFieldMaybe(name);
+    return f instanceof PDFTextField ? (f.getText() ?? '') : f instanceof PDFDropdown ? (f.getSelected()[0] ?? '') : '';
+  };
+  const values = (name: string) => known.filter((k) => k === name || (k.startsWith(`${name}.`) && !known.includes(name))).map((k) => ({ raw: start(k), format: written.get(k)?.format }));
+  for (const name of order) {
+    const program = programs.get(name)!;
+    const any = inputsOf(program).some((n) => values(n).some((v) => v.raw));
+    out.set(name, { program, start: any ? calculate(program, values) : '' });
+  }
+  return out;
+}
+
+/** Sets a new field's text size. (pdf-lib's setFontSize needs the default appearance a field only gets with its first widget.) */
+function startWithSize(field: PDFField, font: PDFFont, size: number) {
+  field.acroField.setDefaultAppearance(setFontAndSize(font.name, size).toString());
+}
+
+/** The field's rules as the actions Acrobat runs. */
+function writeScripts(field: PDFField, scripts: FieldScripts) {
+  const { dict } = field.acroField;
+  const ctx = dict.context;
+  const aa = ctx.obj({});
+  for (const [key, js] of Object.entries(scripts)) if (js) aa.set(PDFName.of(key), ctx.obj({ S: 'JavaScript', JS: PDFString.of(js.replace(/[\\()]/g, '\\$&')) }));
+  dict.set(PDFName.of('AA'), aa);
+}
+
+/** A default as typed in the dialog, as the value to keep. */
+function acceptDefault(format: FieldFormat | undefined, text: string) {
+  const p = format ? parseInput(format, text) : { raw: text };
+  return 'raw' in p ? p.raw : text;
+}
+
+function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, font: PDFFont, name: string, kind: FieldKind, list: FieldEntry[], warnings: Set<string>, calc?: Calculated) {
   const first = list[0].o;
   let field: PDFField;
   switch (kind) {
@@ -173,13 +261,25 @@ function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, 
     case 'multiline': {
       const tf: PDFTextField = form.createTextField(name);
       if (list.some((e) => e.o.kind === 'multiline')) tf.enableMultiline();
-      if (first.fontSize > 0) tf.setFontSize(first.fontSize);
-      const value = first.value ? encodable(font, first.value, warnings) : '';
-      if (value) {
-        tf.setText(value);
-        tf.acroField.dict.set(PDFName.of('DV'), PDFHexString.fromText(value));
-      }
+      const limit = Math.max(0, Math.floor(first.maxLength ?? 0));
+      if (limit) tf.setMaxLength(limit);
+      if (limit && first.comb && !tf.isMultiline()) tf.enableCombing();
+      if (first.fontSize > 0) startWithSize(tf, font, first.fontSize);
+      const scripts = { ...(first.format && formatScripts(first.format)), ...(calc && { C: calcScript(calc.program) }) };
+      if (Object.keys(scripts).length) writeScripts(tf, scripts);
+      if (calc) tf.enableReadOnly();
+      const raw = calc ? calc.start : acceptDefault(first.format, first.value ?? '');
+      let value = encodable(font, showValue(first.format, raw), warnings);
+      if (limit) value = value.slice(0, limit);
+      if (value) tf.setText(value);
       for (const e of list) tf.addToPage(e.page, placement(e));
+      if (value) {
+        // The appearance shows the value formatted; the file keeps it as it is.
+        const kept = PDFHexString.fromText(value === showValue(first.format, raw) ? raw : value);
+        tf.acroField.dict.set(PDFName.of('V'), kept);
+        tf.acroField.dict.set(PDFName.of('DV'), kept);
+        form.markFieldAsClean(tf.ref);
+      }
       field = tf;
       break;
     }
@@ -220,7 +320,7 @@ function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, 
       const dd: PDFDropdown = form.createDropdown(name);
       const options = [...new Set((first.options ?? []).map((v) => encodable(font, v.trim(), warnings)).filter(Boolean))];
       if (options.length) dd.addOptions(options);
-      if (first.fontSize > 0) dd.setFontSize(first.fontSize);
+      if (first.fontSize > 0) startWithSize(dd, font, first.fontSize);
       const value = first.value ? encodable(font, first.value, warnings) : '';
       if (value && options.includes(value)) {
         dd.select(value);
@@ -244,7 +344,7 @@ function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, 
         Rect: [R.x, R.y, R.x + R.w, R.y + R.h],
         F: 4,
         P: e.page.ref,
-        MK: { R: rotationOf(e.m), BC: [0.55, 0.58, 0.63] },
+        MK: { R: rotationOf(e.m), ...(isBare(e) ? {} : { BC: [0.55, 0.58, 0.63] }) },
         AP: { N: ctx.register(ap) },
         ...(first.tooltip ? { TU: PDFHexString.fromText(first.tooltip) } : {}),
         ...(first.required ? { Ff: 2 } : {}),

@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import fontkit from '@cantoo/fontkit';
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, rgb, StandardFonts, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import type { OcrPage } from '../src/lib/ocrModel';
 
 const FONT_DIR = new URL('../public/fonts/', import.meta.url);
@@ -672,4 +672,162 @@ export async function reviewed() {
 
   annot(p3, { Subtype: 'Text', Name: 'Note', Rect: [72, 600, 92, 620], F: 28, C: [1, 0.82, 0], ...by('Ana Ruiz', 1, REVIEW.last) });
   return doc.save({ useObjectStreams: false });
+}
+
+/* ------------------------------------------------------------------ */
+/* Flat form                                                            */
+/* ------------------------------------------------------------------ */
+
+type Blank = { name: string; kind: 'text' | 'multiline' | 'checkbox' | 'radio' | 'signature'; x: number; y: number; w: number; h: number; comb?: number; choice?: string };
+
+/**
+ * A form to print and fill in by hand: blank lines, boxes with a label inside
+ * and beside them, one-character boxes, check boxes, radio buttons and a table,
+ * with headings, a filled bar and small print between them. Returns where
+ * its blanks are (page space).
+ */
+export async function flatForm(opts: { signature?: boolean } = {}): Promise<{ bytes: Uint8Array; blanks: Blank[] }> {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const page = doc.addPage([612, 792]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const blanks: Blank[] = [];
+  const text = (s: string, x: number, y: number, size = 10, f = font, color = rgb(0, 0, 0)) => {
+    page.drawText(s, { x, y: 792 - y, size, font: f, color });
+    return x + f.widthOfTextAtSize(s, size);
+  };
+  const line = (x1: number, x2: number, y: number, thickness = 0.7) => page.drawLine({ start: { x: x1, y: 792 - y }, end: { x: x2, y: 792 - y }, thickness });
+  const box = (x: number, y: number, w: number, h: number) => page.drawRectangle({ x, y: 792 - y - h, width: w, height: h, borderWidth: 0.7, borderColor: rgb(0, 0, 0) });
+  const field = (label: string, x: number, y: number, end: number, name = label.replace(/:$/, ''), kind: Blank['kind'] = 'text') => {
+    const from = text(label, x, y) + 4;
+    line(from, end, y + 2);
+    blanks.push({ name, kind, x: from, y: y - 12, w: end - from, h: 14 });
+  };
+
+  text('Membership application', 60, 70, 20, bold);
+  text('Please print clearly. Return the completed form to the front desk.', 60, 88, 9);
+  field('Full name:', 60, 120, 340);
+  field('Date of birth:', 352, 120, 540);
+  field('Email:', 60, 146, 300);
+  field('Phone:', 312, 146, 540);
+
+  // Boxes with their label inside, and one-character boxes.
+  for (const [label, x, w] of [['Street address', 60, 320], ['City', 380, 160]] as const) {
+    box(x, 170, w, 32);
+    text(label, x + 3, 179, 7);
+    blanks.push({ name: label, kind: 'text', x: x + 1.5, y: 181, w: w - 3, h: 20 });
+  }
+  text('Member number', 60, 226);
+  for (let i = 0; i < 8; i++) box(150 + i * 16, 214, 16, 18);
+  blanks.push({ name: 'Member number', kind: 'text', x: 150, y: 214, w: 128, h: 18, comb: 8 });
+
+  page.drawRectangle({ x: 60, y: 792 - 266, width: 480, height: 16, color: rgb(0.15, 0.2, 0.3) });
+  text('Membership details', 65, 262, 10, bold, rgb(1, 1, 1));
+  let x = 60;
+  for (const name of ['Adult', 'Student', 'Senior']) {
+    box(x, 280, 10, 10);
+    blanks.push({ name, kind: 'checkbox', x, y: 280, w: 10, h: 10 });
+    x = text(name, x + 15, 289) + 24;
+  }
+  x = text('Pay by:', 330, 289) + 10;
+  for (const choice of ['Card', 'Cash']) {
+    page.drawEllipse({ x: x + 5, y: 792 - 285, xScale: 5, yScale: 5, borderWidth: 0.8, borderColor: rgb(0, 0, 0) });
+    blanks.push({ name: 'Pay by', kind: 'radio', choice, x, y: 280, w: 10, h: 10 });
+    x = text(choice, x + 14, 289) + 20;
+  }
+
+  const cols = [60, 240, 340, 540];
+  for (let r = 0; r <= 3; r++) line(60, 540, 310 + r * 22);
+  for (const c of cols) page.drawLine({ start: { x: c, y: 792 - 310 }, end: { x: c, y: 792 - 376 }, thickness: 0.7 });
+  ['Family member', 'Age', 'Relationship'].forEach((h, c) => {
+    text(h, cols[c] + 4, 325, 9, bold);
+    for (let r = 1; r <= 2; r++) blanks.push({ name: `${h} ${r}`, kind: 'text', x: cols[c] + 1.5, y: 311.5 + r * 22, w: cols[c + 1] - cols[c] - 3, h: 19 });
+  });
+
+  text('Anything else we should know?', 60, 402);
+  box(60, 410, 480, 60);
+  blanks.push({ name: 'Anything else we should know?', kind: 'multiline', x: 61.5, y: 411.5, w: 477, h: 57 });
+  text('I agree to the rules of the club and confirm that the details above are correct.', 60, 496, 9);
+  if (opts.signature !== false) {
+    line(60, 300, 540);
+    text('Signature', 60, 550, 8);
+    blanks.push({ name: 'Signature', kind: 'signature', x: 60, y: 518, w: 240, h: 22 });
+    line(340, 540, 540);
+    text('Date', 340, 550, 8);
+    blanks.push({ name: 'Date', kind: 'text', x: 340, y: 524, w: 200, h: 16 });
+  }
+  return { bytes: await doc.save({ useObjectStreams: false }), blanks };
+}
+
+/** Papers that look a little like forms and aren't: filled tables, rules, boxes around text. */
+export async function notAForm() {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const page = doc.addPage([612, 792]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const text = (s: string, x: number, y: number, size = 10, f = font) => page.drawText(s, { x, y: 792 - y, size, font: f });
+  const line = (x1: number, y1: number, x2: number, y2: number, thickness = 0.7) => page.drawLine({ start: { x: x1, y: 792 - y1 }, end: { x: x2, y: 792 - y2 }, thickness });
+  text('Invoice 20417', 60, 70, 20, bold);
+  line(60, 78, 540, 78, 1.5);
+  text('Bill to: Harmon Dental Group, 880 Lake Street, Akron', 60, 100);
+  const rows = [['Item', 'Description', 'Amount'], ['N-210', 'Nitrile gloves', '358.00'], ['M-118', 'Procedure masks', '155.00'], ['', 'Shipping', '12.00'], ['', 'Total', '525.00']];
+  const cols = [60, 160, 420, 540];
+  rows.forEach((r, i) => r.forEach((t, c) => t && text(t, cols[c] + 5, 134 + i * 20, 9, i ? font : bold)));
+  for (let i = 0; i <= rows.length; i++) line(60, 120 + i * 20, 540, 120 + i * 20);
+  for (const c of cols) line(c, 120, c, 220);
+  text('Terms', 60, 250, 13, bold);
+  line(60, 255, 540, 255);
+  text('Payment is due within thirty days of the date on this invoice.', 60, 272);
+  page.drawRectangle({ x: 60, y: 792 - 330, width: 480, height: 40, borderWidth: 0.7, borderColor: rgb(0.4, 0.4, 0.4) });
+  text('Questions? Call 555-0142 on weekdays between nine and five.', 70, 314);
+  line(60, 700, 200, 700);
+  text('1. Prices include packaging.', 60, 712, 8);
+  return doc.save({ useObjectStreams: false });
+}
+
+/** A page of a file as a scanner would deliver it: crooked, grainy, a picture. With the words recognition finds. */
+export async function scanOf(bytes: Uint8Array, tilt = 0.006): Promise<{ bytes: Uint8Array; ocr: OcrPage }> {
+  const { pdfjs, docParams, textItems } = await import('../src/lib/pdfjs');
+  const pdf = await pdfjs.getDocument(docParams(bytes.slice())).promise;
+  const page = await pdf.getPage(1);
+  const k = 200 / 72;
+  const vp = page.getViewport({ scale: k });
+  const flat = createCanvas(Math.round(vp.width), Math.round(vp.height));
+  await page.render({ canvas: flat as never, viewport: vp, intent: 'print' }).promise;
+  const c = createCanvas(flat.width, flat.height);
+  const g = c.getContext('2d');
+  g.fillStyle = '#f7f5f0';
+  g.fillRect(0, 0, c.width, c.height);
+  g.translate(c.width / 2, c.height / 2);
+  g.rotate(tilt);
+  g.globalAlpha = 0.9;
+  g.drawImage(flat, -c.width / 2, -c.height / 2);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const img = g.getImageData(0, 0, c.width, c.height);
+  let seed = 7;
+  for (let i = 0; i < img.data.length; i += 4) {
+    seed = (seed * 16807) % 2147483647;
+    const n = (seed / 2147483647 - 0.5) * 28;
+    for (let q = 0; q < 3; q++) img.data[i + q] += n;
+  }
+  g.putImageData(img, 0, 0);
+
+  const [W, H] = [vp.width / k, vp.height / k];
+  const turn = (x: number, y: number) => [W / 2 + (x - W / 2) * Math.cos(tilt) - (y - H / 2) * Math.sin(tilt), H / 2 + (x - W / 2) * Math.sin(tilt) + (y - H / 2) * Math.cos(tilt)];
+  const ocr: OcrPage = { lang: 'eng', m: [1, 0, 0, -1, 0, H], lines: [] };
+  for (const it of textItems(await page.getTextContent())) {
+    if (!it.str.trim()) continue;
+    const size = Math.hypot(it.transform[2], it.transform[3]);
+    const each = it.width / it.str.length;
+    const words = [...it.str.matchAll(/\S+/g)].map((m) => {
+      const [x, base] = turn(it.transform[4] + m.index * each, H - it.transform[5]);
+      return { text: m[0], x, y: base - size * 0.72, w: m[0].length * each, h: size * 0.9, base };
+    });
+    ocr.lines.push({ size, words });
+  }
+  await pdf.loadingTask.destroy();
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const jpg = await doc.embedJpg(new Uint8Array(c.encodeSync('jpeg', 70)));
+  rawPage(doc, [W, H], `q\n${W} 0 0 ${H} 0 0 cm\n/Im0 Do\nQ`, { XObject: { Im0: jpg.ref } });
+  return { bytes: await doc.save({ useObjectStreams: false }), ocr };
 }

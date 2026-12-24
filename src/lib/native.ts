@@ -67,6 +67,7 @@ function guessType(name: string) {
 const FILTERS = {
   pdf: [{ name: 'PDF document', extensions: ['pdf'] }],
   image: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+  data: [{ name: 'CSV or JSON', extensions: ['csv', 'tsv', 'txt', 'json'] }],
   any: [
     { name: 'All supported files', extensions: Object.values(SOURCE_EXT).flat() },
     { name: 'PDF document', extensions: SOURCE_EXT.pdf },
@@ -83,7 +84,7 @@ export async function choosePaths(kind: 'pdf' | 'image' | 'any'): Promise<string
   return picked === null ? [] : Array.isArray(picked) ? picked : [picked];
 }
 
-export async function chooseFiles(kind: 'pdf' | 'image' | 'any', multiple: boolean): Promise<{ file: File; ref: PathRef }[]> {
+export async function chooseFiles(kind: 'pdf' | 'image' | 'any' | 'data', multiple: boolean): Promise<{ file: File; ref: PathRef }[]> {
   const { open } = await dialog();
   const picked = await open({ multiple, directory: false, filters: FILTERS[kind] });
   const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
