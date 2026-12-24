@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { SignRole } from './lib/envelope';
 import type { Calculation } from './lib/formlogic/calc';
+import type { Table } from './lib/formlogic/data';
 import type { FieldFormat } from './lib/formlogic/format';
 
 /** Affine matrix [a, b, c, d, e, f] in the PDF convention. */
@@ -318,6 +319,8 @@ export type Dialog =
   | { kind: 'createPdf'; files: File[] }
   | { kind: 'exportOffice'; format: 'docx' | 'xlsx' | 'pptx' }
   | { kind: 'field'; id: string }
+  /** Values from a CSV or JSON file, to go into the form's fields. */
+  | { kind: 'formData'; name: string; table: Table }
   /** A link's target: an existing link object, or a new link area on a page. */
   | { kind: 'link'; id?: string; draft?: { page: string; rect: Rect } }
   /** Crop pages, starting from a box on one page (a drawn box, or the page's crop). */

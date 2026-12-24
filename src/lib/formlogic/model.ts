@@ -169,6 +169,19 @@ export class FormModel {
     return p;
   }
 
+  /** Sets a field to a value as `raw` gives it. Call `changed` once everything is in. */
+  put(f: FormField, raw: string, fits = true) {
+    const { annotationStorage } = this.pdf;
+    if (f.type === 'checkbox' || f.type === 'radio') for (const w of f.widgets) annotationStorage.setValue(w.id, { value: !!raw && w.on === raw });
+    else if (f.type === 'combo' || f.type === 'list') for (const w of f.widgets) annotationStorage.setValue(w.id, { value: raw.includes('\n') ? raw.split('\n') : raw });
+    else this.store(f, raw, fits);
+  }
+
+  /** Forgets everything filled in since the file was opened. */
+  reset() {
+    for (const w of this.byWidget.keys()) this.pdf.annotationStorage.remove(w);
+  }
+
   private store(f: FormField, raw: string, fits: boolean) {
     const formattedValue = f.format && fits && raw ? showValue(f.format, raw) : undefined;
     for (const w of f.widgets) this.pdf.annotationStorage.setValue(w.id, { value: raw, formattedValue });

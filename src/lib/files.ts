@@ -24,6 +24,9 @@ export const canSaveInPlace = isDesktop || typeof w.showSaveFilePicker === 'func
 
 const PDF_TYPES = [{ description: 'PDF document', accept: { 'application/pdf': ['.pdf'] } }];
 
+/** Form values. */
+const DATA_TYPES = [{ description: 'CSV or JSON', accept: { 'text/csv': ['.csv', '.tsv', '.txt'], 'application/json': ['.json'] } }];
+
 export interface Picked {
   file: File;
   handle: FileRef | null;
@@ -43,7 +46,7 @@ const ANY_TYPES = [
 ];
 
 /** 'any' takes PDFs and everything Create PDF can turn into one. */
-export async function pickFiles(opts: { multiple?: boolean; accept?: 'pdf' | 'image' | 'any' } = {}): Promise<Picked[]> {
+export async function pickFiles(opts: { multiple?: boolean; accept?: 'pdf' | 'image' | 'any' | 'data' } = {}): Promise<Picked[]> {
   const accept = opts.accept ?? 'pdf';
   if (isDesktop) {
     const chosen = await chooseFiles(accept, !!opts.multiple);
@@ -51,7 +54,7 @@ export async function pickFiles(opts: { multiple?: boolean; accept?: 'pdf' | 'im
   }
   if (w.showOpenFilePicker && accept !== 'image') {
     try {
-      const handles = await w.showOpenFilePicker({ multiple: !!opts.multiple, types: accept === 'any' ? ANY_TYPES : PDF_TYPES });
+      const handles = await w.showOpenFilePicker({ multiple: !!opts.multiple, types: accept === 'any' ? ANY_TYPES : accept === 'data' ? DATA_TYPES : PDF_TYPES });
       return Promise.all(handles.map(async (h) => ({ file: await h.getFile(), handle: h })));
     } catch (e) {
       if ((e as Error).name === 'AbortError') return [];
@@ -62,7 +65,7 @@ export async function pickFiles(opts: { multiple?: boolean; accept?: 'pdf' | 'im
     const input = document.createElement('input');
     input.type = 'file';
     input.multiple = !!opts.multiple;
-    input.accept = accept === 'pdf' ? 'application/pdf,.pdf' : accept === 'any' ? ACCEPT_ALL : 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
+    input.accept = accept === 'pdf' ? 'application/pdf,.pdf' : accept === 'any' ? ACCEPT_ALL : accept === 'data' ? '.csv,.tsv,.txt,.json' : 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
     input.onchange = () => resolve(Array.from(input.files ?? []).map((file) => ({ file, handle: null })));
     input.oncancel = () => resolve([]);
     input.click();
