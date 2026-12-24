@@ -352,18 +352,6 @@ export function editText(f: FieldFormat | undefined, raw: string): string {
   return commaDecimal(f.sep) ? text.replace('.', ',') : text;
 }
 
-/** A value from outside (typed as a default, imported from a file) as the value to keep, or null when it doesn't fit. */
-export function acceptValue(f: FieldFormat | undefined, text: string): string | null {
-  if (!f) return text;
-  // Plain numbers and fractions come back from an export unchanged.
-  if (f.kind === 'percent' && !/%/.test(text)) {
-    const n = numberIn(text, f);
-    return text.trim() ? (n === null || rangeProblem(n, f, String) ? null : rawNumber(n)) : '';
-  }
-  const p = parseInput(f, text);
-  return 'raw' in p ? p.raw : null;
-}
-
 /** A default value as typed in the field's dialog, the way the field will show it. */
 export function shownAs(f: FieldFormat | undefined, text: string): string {
   const p = f ? parseInput(f, text) : null;

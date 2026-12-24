@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { PDFDict, PDFDocument, PDFName, PDFString, PDFHexString, PDFTextField } from '@cantoo/pdf-lib';
 import type { FieldObj } from '../src/types';
-import { acceptValue, editText, parseInput, readNumber, roundTo, showValue, type FieldFormat } from '../src/lib/formlogic/format';
+import { editText, parseInput, readNumber, roundTo, showValue, type FieldFormat } from '../src/lib/formlogic/format';
 import { FormModel, formModel } from '../src/lib/formlogic/model';
 import { formatScripts, readCall, readFormat } from '../src/lib/formlogic/scripts';
 import { plain } from './fixtures';
@@ -75,11 +75,8 @@ describe('Numbers', () => {
     expect(raw(money, '$1,234.5')).toBe('1234.5');
     expect(raw(euro, '1.234,5 €')).toBe('1234.5');
     expect(editText(euro, '1234.5')).toBe('1234,5');
-    expect(raw({ kind: 'percent', decimals: 1, sep: 0 }, '8.25')).toBe('0.0825');
+    for (const text of ['8.25', '8.25%', '8.25 %']) expect(raw({ kind: 'percent', decimals: 1, sep: 0 }, text)).toBe('0.0825');
     expect(editText({ kind: 'percent', decimals: 1, sep: 0 }, '0.0825')).toBe('8.25');
-    // An exported fraction comes back as it was; one with its sign is a percentage.
-    expect(acceptValue({ kind: 'percent', decimals: 1, sep: 0 }, '0.0825')).toBe('0.0825');
-    expect(acceptValue({ kind: 'percent', decimals: 1, sep: 0 }, '8.25%')).toBe('0.0825');
   });
 
   it('says what is wrong, and whether typing on can fix it', () => {
@@ -229,6 +226,15 @@ describe('Fields with a format in a file', () => {
     const annots = (await (await back.getPage(1)).getAnnotations()) as { fieldName: string; textContent?: string[]; fieldValue: string }[];
     expect(annots.find((a) => a.fieldName === 'Amount')).toMatchObject({ fieldValue: '99000.5', textContent: ['$99,000.50'] });
     expect(annots.find((a) => a.fieldName === 'Due')).toMatchObject({ fieldValue: '03/04/2026' });
+  });
+
+  it('creates fields with a fixed text size', async () => {
+    const o = await open(await plain(1));
+    const kinds = ['text', 'multiline', 'dropdown'] as const;
+    const { bytes, warnings } = await save(o, kinds.map((kind, i) => field(o, kind, { kind, y: 120 + 60 * i, h: 40, fontSize: 10, value: 'Red', options: ['Red'] })));
+    expect(warnings).toEqual([]);
+    const annots = (await (await (await pdfOf(bytes)).getPage(1)).getAnnotations()) as { fieldName: string; defaultAppearanceData: { fontSize: number } }[];
+    expect(annots.map((x) => [x.fieldName, x.defaultAppearanceData.fontSize])).toEqual(kinds.map((k) => [k, 10]));
   });
 
   it('keeps its actions through another save in Folio', async () => {

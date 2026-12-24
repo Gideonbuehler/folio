@@ -233,6 +233,11 @@ function calculations(form: PDFForm, groups: Map<string, FieldEntry[]>, names: M
   return out;
 }
 
+/** Sets a new field's text size. (pdf-lib's setFontSize needs the default appearance a field only gets with its first widget.) */
+function startWithSize(field: PDFField, font: PDFFont, size: number) {
+  field.acroField.setDefaultAppearance(setFontAndSize(font.name, size).toString());
+}
+
 /** The field's rules as the actions Acrobat runs. */
 function writeScripts(field: PDFField, scripts: FieldScripts) {
   const { dict } = field.acroField;
@@ -259,7 +264,7 @@ function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, 
       const limit = Math.max(0, Math.floor(first.maxLength ?? 0));
       if (limit) tf.setMaxLength(limit);
       if (limit && first.comb && !tf.isMultiline()) tf.enableCombing();
-      if (first.fontSize > 0) tf.setFontSize(first.fontSize);
+      if (first.fontSize > 0) startWithSize(tf, font, first.fontSize);
       const scripts = { ...(first.format && formatScripts(first.format)), ...(calc && { C: calcScript(calc.program) }) };
       if (Object.keys(scripts).length) writeScripts(tf, scripts);
       if (calc) tf.enableReadOnly();
@@ -315,7 +320,7 @@ function writeField(doc: PDFDocument, form: ReturnType<PDFDocument['getForm']>, 
       const dd: PDFDropdown = form.createDropdown(name);
       const options = [...new Set((first.options ?? []).map((v) => encodable(font, v.trim(), warnings)).filter(Boolean))];
       if (options.length) dd.addOptions(options);
-      if (first.fontSize > 0) dd.setFontSize(first.fontSize);
+      if (first.fontSize > 0) startWithSize(dd, font, first.fontSize);
       const value = first.value ? encodable(font, first.value, warnings) : '';
       if (value && options.includes(value)) {
         dd.select(value);
