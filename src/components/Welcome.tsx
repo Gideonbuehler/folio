@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { FileInput, FilePlus2, Files, FileText, FolderOpen, ShieldCheck, X } from 'lucide-react';
+import { FileInput, FilePlus2, Files, FileText, FolderOpen, Layers, ShieldCheck, X } from 'lucide-react';
 import { combinePdfs, createPdfFromFiles, newBlankDocument, openPdf, openRecent } from '../lib/commands';
+import { openBatch } from '../lib/batch/job';
 import { clearRecent, loadRecent, removeRecent, useRecent, visibleRecent } from '../lib/recent';
 import { MOD } from '../lib/util';
 import { IconButton } from './ui';
@@ -28,6 +29,9 @@ export function Welcome() {
           </button>
           <button type="button" className="btn btn-lg" onClick={newBlankDocument}>
             <FilePlus2 size={18} /> Blank document
+          </button>
+          <button type="button" className="btn btn-lg" onClick={() => openBatch()}>
+            <Layers size={18} /> Batch actions
           </button>
         </div>
         <p className="drop-hint">

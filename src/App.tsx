@@ -22,8 +22,9 @@ import {
   zoomStep,
 } from './store';
 import { moveObj } from './lib/geometry';
-import { closeDoc, openFiles, openPaths, openPdf, pickAndInsertImage, printDocument, saveDocument, useBusyCancel } from './lib/commands';
-import { guardClose, isDesktop, onOpenFiles, setWindowTitle, startupFiles } from './lib/native';
+import { closeDoc, openFiles, openPdf, pickAndInsertImage, printDocument, saveDocument, useBusyCancel } from './lib/commands';
+import { guardClose, isDesktop, onLaunch, setWindowTitle } from './lib/native';
+import { batchRunning, launched } from './lib/batch/job';
 import { endSession, startRecovery } from './lib/recovery';
 import { startRecent } from './lib/recent';
 import { startUpdates } from './lib/updates';
@@ -170,6 +171,7 @@ function useSession() {
 
 /** What closing the window would lose, as the question to ask; null if nothing. */
 function unsavedQuestion() {
+  if (batchRunning()) return 'Batch actions are still running. Discard the files that aren’t finished?';
   const n = actions.get().tabs.filter((t) => (t.saved ?? actions.get()).dirty).length;
   if (!n) return null;
   return n === 1 ? 'You have unsaved changes. Discard them?' : `${n} documents have unsaved changes. Discard them?`;
@@ -181,17 +183,14 @@ function useDesktop() {
   const dirty = useStore((s) => s.dirty);
   useEffect(() => {
     if (!isDesktop) return;
-    let stopFiles: (() => void) | undefined;
+    let stopLaunches: (() => void) | undefined;
     let stopClose: (() => void) | undefined;
-    startupFiles()
-      .then((paths) => openPaths(paths))
-      .catch(() => {});
-    onOpenFiles((paths) => void openPaths(paths)).then((u) => (stopFiles = u));
+    onLaunch(launched).then((u) => (stopLaunches = u));
     // A clean close clears the autosaves, so the next launch doesn't offer to restore them.
     guardClose(unsavedQuestion, endSession).then((u) => (stopClose = u));
     void startUpdates();
     return () => {
-      stopFiles?.();
+      stopLaunches?.();
       stopClose?.();
     };
   }, []);
@@ -206,7 +205,7 @@ function useUnloadGuard() {
   useEffect(() => {
     if (isDesktop) return; // the window close prompt covers this in the app
     const h = (e: BeforeUnloadEvent) => {
-      if (anyDirty()) {
+      if (anyDirty() || batchRunning()) {
         e.preventDefault();
         e.returnValue = '';
       }

@@ -11,7 +11,7 @@ import { download } from './files';
 import { askConfirm, chooseFolder, isDesktop, pathsExist, writePath } from './native';
 import { outlineSource, sourceOutline, topLevelStarts } from './bookmarks';
 import { parseParts } from './pageranges';
-import { baseName, formatBytes } from './util';
+import { baseName, formatBytes, safeFileName as safe } from './util';
 
 const { get, set } = actions;
 
@@ -23,18 +23,6 @@ export interface Part {
   from: number;
   to: number;
   bytes?: Uint8Array;
-}
-
-/** A file name without characters Windows or macOS refuse. */
-function safe(name: string) {
-  return (
-    name
-      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .replace(/[. ]+$/, '')
-      .slice(0, 80) || 'Part'
-  );
 }
 
 /** Names the parts "<document> - Part 01.pdf" and so on, or after their bookmarks. */

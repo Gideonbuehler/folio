@@ -33,6 +33,32 @@ export async function writePath(path: string, bytes: Uint8Array) {
   await invoke('write_file', bytes, { headers: { 'x-path': hex } });
 }
 
+/** Writes a new file, making its folder if needed. False if the name is taken; nothing is ever written over. */
+export async function writeNewPath(path: string, bytes: Uint8Array): Promise<boolean> {
+  const { invoke } = await core();
+  return invoke<boolean>('write_new_file', bytes, { headers: { 'x-path': hexName(path) } });
+}
+
+export interface ListedFile {
+  path: string;
+  /** Folder below the one that was listed, with forward slashes. */
+  dir: string;
+  size: number;
+}
+
+/** The files among `paths`, and the files in the folders among them (with `subfolders`, in theirs too). */
+export async function listFiles(paths: string[], subfolders: boolean): Promise<ListedFile[]> {
+  const { invoke } = await core();
+  const found = await invoke<[string, string, number][]>('list_files', { paths, subfolders });
+  return found.map(([path, dir, size]) => ({ path, dir, size }));
+}
+
+/** Shows a file in its folder in Explorer. */
+export async function revealPath(path: string) {
+  const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
+  await revealItemInDir(path);
+}
+
 function guessType(name: string) {
   const ext = name.split('.').pop()?.toLowerCase();
   return ext === 'png' ? 'image/png' : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : '';
@@ -49,6 +75,13 @@ const FILTERS = {
     { name: 'Text or Markdown', extensions: SOURCE_EXT.text },
   ],
 };
+
+/** Asks for files without reading them, for long lists. */
+export async function choosePaths(kind: 'pdf' | 'image' | 'any'): Promise<string[]> {
+  const { open } = await dialog();
+  const picked = await open({ multiple: true, directory: false, filters: FILTERS[kind] });
+  return picked === null ? [] : Array.isArray(picked) ? picked : [picked];
+}
 
 export async function chooseFiles(kind: 'pdf' | 'image' | 'any', multiple: boolean): Promise<{ file: File; ref: PathRef }[]> {
   const { open } = await dialog();
@@ -123,14 +156,23 @@ export async function openExternal(url: string) {
   await openUrl(url);
 }
 
-export async function startupFiles(): Promise<string[]> {
-  const { invoke } = await core();
-  return invoke<string[]>('startup_files');
-}
+/** What Explorer's right-click entries for Folio do (see src-tauri/windows/explorer.nsh). */
+export type ExplorerAction = 'convert' | 'combine' | 'reduce';
 
-export async function onOpenFiles(handler: (paths: string[]) => void) {
+/**
+ * Tells `handler` what Folio was started with (files to open, or an Explorer
+ * right-click entry), and what each later start hands to this window. Starts
+ * that come in before the window is ready wait for it.
+ */
+export async function onLaunch(handler: (action: 'open' | ExplorerAction, paths: string[]) => void) {
+  const { invoke } = await core();
   const { listen } = await import('@tauri-apps/api/event');
-  return listen<string[]>('open-files', (e) => handler(e.payload));
+  const take = async () => {
+    for (const [action, paths] of await invoke<['open' | ExplorerAction, string[]][]>('take_launches')) handler(action, paths);
+  };
+  const stop = await listen('launch', () => void take());
+  await take();
+  return stop;
 }
 
 /* Converting other files to PDF. */

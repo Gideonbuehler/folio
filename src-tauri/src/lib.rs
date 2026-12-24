@@ -1,25 +1,51 @@
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_window_state::StateFlags;
 
 mod convert;
 
-/// PDF paths on a command line: double-clicking a PDF or "Open with Folio"
-/// starts the app with the file's path as an argument.
-fn pdf_args<I: IntoIterator<Item = String>>(args: I) -> Vec<String> {
-    args.into_iter()
-        .skip(1)
-        .filter(|a| !a.starts_with('-') && a.to_lowercase().ends_with(".pdf") && Path::new(a).is_file())
-        .collect()
+/// What a start of Folio asks for: "open", or the action of one of Explorer's
+/// right-click entries, and the files it's for.
+type Launch = (&'static str, Vec<String>);
+
+/// Reads a command line. Double-clicking a PDF or "Open with Folio" starts the
+/// app with the file's path as an argument; the right-click entries that
+/// windows/explorer.nsh registers put an option in front of it.
+fn launch_of<I: IntoIterator<Item = String>>(args: I) -> Option<Launch> {
+    let args: Vec<String> = args.into_iter().skip(1).collect();
+    let action = args.iter().find_map(|a| match a.as_str() {
+        "--convert" => Some("convert"),
+        "--combine" => Some("combine"),
+        "--reduce" => Some("reduce"),
+        _ => None,
+    });
+    let files: Vec<String> = args
+        .into_iter()
+        .filter(|a| !a.starts_with('-') && (action.is_some() || a.to_lowercase().ends_with(".pdf")) && Path::new(a).is_file())
+        .collect();
+    (!files.is_empty()).then_some((action.unwrap_or("open"), files))
 }
 
-/// Files Folio was launched with.
+/// Starts the window hasn't dealt with yet. Explorer starts Folio once per
+/// selected file, and most of those arrive before the first window has loaded.
+#[derive(Default)]
+struct Launches(Mutex<Vec<Launch>>);
+
+impl Launches {
+    fn add(&self, launch: Option<Launch>) {
+        self.0.lock().unwrap().extend(launch);
+    }
+}
+
+/// Hands over what Folio was started with since the last call.
 #[tauri::command]
-fn startup_files() -> Vec<String> {
-    pdf_args(std::env::args())
+fn take_launches(launches: State<'_, Launches>) -> Vec<Launch> {
+    std::mem::take(&mut launches.0.lock().unwrap())
 }
 
 /// Reads a file the user chose; returned as raw bytes rather than JSON.
@@ -53,6 +79,65 @@ fn write_file(request: Request<'_>) -> Result<(), String> {
         let _ = std::fs::remove_file(&tmp);
         format!("Could not save {} (is it open in another program?): {e}", path.display())
     })
+}
+
+/// Writes raw bytes to a new file at the path in the `x-path` header (hex),
+/// making its folder if needed. Returns false, and writes nothing, if the name
+/// is taken: batch results never replace a file.
+#[tauri::command]
+async fn write_new_file(request: Request<'_>) -> Result<bool, String> {
+    let InvokeBody::Raw(data) = request.body() else {
+        return Err("expected file contents".into());
+    };
+    create_new(Path::new(&decode_hex(header(&request, "x-path")?)?), data)
+}
+
+fn create_new(path: &Path, data: &[u8]) -> Result<bool, String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let mut file = match std::fs::File::create_new(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    file.write_all(data).map_err(|e| {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        format!("{}: {e}", path.display())
+    })?;
+    Ok(true)
+}
+
+/// The files among `paths`, and the files in the folders among them, as
+/// `(path, folder below the listed one, size)`. With `subfolders`, folders
+/// inside those are read too; links to other folders aren't followed.
+#[tauri::command]
+async fn list_files(paths: Vec<String>, subfolders: bool) -> Vec<(String, String, u64)> {
+    let mut out = Vec::new();
+    for p in paths {
+        let path = PathBuf::from(&p);
+        match std::fs::metadata(&path) {
+            Ok(m) if m.is_dir() => walk(&path, "", subfolders, &mut out),
+            Ok(m) => out.push((p, String::new(), m.len())),
+            Err(_) => {}
+        }
+    }
+    out
+}
+
+fn walk(folder: &Path, dir: &str, subfolders: bool, out: &mut Vec<(String, String, u64)>) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for entry in entries.flatten() {
+        let (Ok(kind), Ok(name)) = (entry.file_type(), entry.file_name().into_string()) else { continue };
+        if kind.is_file() {
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            out.push((entry.path().to_string_lossy().into_owned(), dir.to_string(), size));
+        } else if kind.is_dir() && subfolders {
+            let below = if dir.is_empty() { name } else { format!("{dir}/{name}") };
+            walk(&entry.path(), &below, true, out);
+        }
+    }
 }
 
 /// Which of these files still exist (recent files skip the ones that don't).
@@ -422,9 +507,56 @@ fn decode_hex(hex: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "bad path".into())
 }
 
+/// Holds back other starts of Folio until this one can take their files. The
+/// single-instance plugin has a moment, between claiming the name and being
+/// reachable, in which another start would open a window of its own; Explorer
+/// starting Folio for several files at once hits it.
+#[cfg(windows)]
+mod turn {
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateMutexW(attributes: *const c_void, owner: i32, name: *const u16) -> *mut c_void;
+        fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+        fn ReleaseMutex(handle: *mut c_void) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    pub struct Turn(*mut c_void);
+
+    /// Waits for earlier starts, but not forever: a stuck one mustn't block Folio.
+    pub fn take(identifier: &str) -> Turn {
+        let name: Vec<u16> = format!("{identifier}-starting").encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: `name` is NUL-terminated and outlives the call; a null handle is only passed on to calls that reject it.
+        unsafe {
+            let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            WaitForSingleObject(handle, 15_000);
+            Turn(handle)
+        }
+    }
+
+    impl Drop for Turn {
+        fn drop(&mut self) {
+            // SAFETY: the handle came from CreateMutexW; Windows releases it too if the process ends first.
+            unsafe {
+                ReleaseMutex(self.0);
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    #[cfg(windows)]
+    let turn = turn::take(&context.config().identifier);
+    let launches = Launches::default();
+    launches.add(launch_of(std::env::args()));
+
+    let app = tauri::Builder::default()
+        .manage(launches)
         // A second launch (e.g. double-clicking another PDF) hands its files to
         // the window that is already open instead of starting a new instance.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -433,10 +565,8 @@ pub fn run() {
                 let _ = window.show();
                 let _ = window.set_focus();
             }
-            let files = pdf_args(argv);
-            if !files.is_empty() {
-                let _ = app.emit("open-files", files);
-            }
+            app.state::<Launches>().add(launch_of(argv));
+            let _ = app.emit("launch", ());
         }))
         // Reopens the window where it was left: size, position and maximized state.
         .plugin(
@@ -451,9 +581,11 @@ pub fn run() {
         // Signed updates from GitHub Releases (plugins.updater in tauri.conf.json).
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
-            startup_files,
+            take_launches,
             read_file,
             write_file,
+            write_new_file,
+            list_files,
             paths_exist,
             data_read,
             data_write,
@@ -466,6 +598,55 @@ pub fn run() {
             office_convert,
             decode_image
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Folio");
+        .build(context)
+        .expect("error while starting Folio");
+    // The single-instance plugin is up now (a second instance has already ended).
+    #[cfg(windows)]
+    drop(turn);
+    app.run(|_, _| {});
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        std::iter::once("folio.exe").chain(list.iter().copied()).map(String::from).collect()
+    }
+
+    #[test]
+    fn reads_command_lines() {
+        let dir = std::env::temp_dir().join(format!("folio-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, "x").unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let (pdf, doc) = (file("A report.PDF"), file("letter.docx"));
+        assert_eq!(launch_of(args(&[])), None);
+        assert_eq!(launch_of(args(&[&pdf])), Some(("open", vec![pdf.clone()])));
+        // Only PDFs open by path, and only files that exist.
+        assert_eq!(launch_of(args(&[&doc])), None);
+        assert_eq!(launch_of(args(&["--convert", &doc])), Some(("convert", vec![doc.clone()])));
+        assert_eq!(launch_of(args(&["--combine", &pdf])), Some(("combine", vec![pdf.clone()])));
+        assert_eq!(launch_of(args(&["--reduce", "Z:\\gone.pdf"])), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn never_writes_over_a_file() {
+        let dir = std::env::temp_dir().join(format!("folio-new-{}", std::process::id()));
+        let path = dir.join("sub").join("a.pdf");
+        assert_eq!(create_new(&path, b"first"), Ok(true));
+        assert_eq!(create_new(&path, b"second"), Ok(false));
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+
+        let mut found = Vec::new();
+        walk(&dir, "", false, &mut found);
+        assert!(found.is_empty());
+        walk(&dir, "", true, &mut found);
+        assert_eq!(found, vec![(path.to_string_lossy().into_owned(), "sub".to_string(), 5)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

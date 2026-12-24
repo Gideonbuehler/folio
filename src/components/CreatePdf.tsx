@@ -38,6 +38,39 @@ function savedOptions(): CreateOptions {
   }
 }
 
+/** The page size and margins for images. */
+export function ImagePageFields({ size, margin, onChange }: { size: PageSize; margin: number; onChange: (patch: { size?: PageSize; margin?: number }) => void }) {
+  return (
+    <>
+      <Field label="Image pages">
+        <Segmented<PageSize>
+          value={size}
+          onChange={(v) => onChange({ size: v })}
+          options={[
+            { value: 'fit', label: 'Fit to image', tip: 'Each page is the size of its image' },
+            { value: 'letter', label: 'Letter' },
+            { value: 'a4', label: 'A4' },
+          ]}
+        />
+      </Field>
+      {size !== 'fit' && (
+        <Field label="Margins">
+          <Segmented
+            value={String(margin)}
+            onChange={(m) => onChange({ margin: Number(m) })}
+            options={[
+              { value: '0', label: 'None' },
+              { value: '18', label: 'Narrow' },
+              { value: '36', label: 'Normal' },
+              { value: '72', label: 'Wide' },
+            ]}
+          />
+        </Field>
+      )}
+    </>
+  );
+}
+
 export function CreatePdfDialog({ files: initial }: { files: File[] }) {
   const [files, setFiles] = useState(initial);
   const [opts, setOpts] = useState<CreateOptions>(savedOptions);
@@ -124,31 +157,7 @@ export function CreatePdfDialog({ files: initial }: { files: File[] }) {
 
       {hasImages && (
         <>
-          <Field label="Image pages">
-            <Segmented<PageSize>
-              value={opts.size}
-              onChange={(size) => update({ size })}
-              options={[
-                { value: 'fit', label: 'Fit to image', tip: 'Each page is the size of its image' },
-                { value: 'letter', label: 'Letter' },
-                { value: 'a4', label: 'A4' },
-              ]}
-            />
-          </Field>
-          {opts.size !== 'fit' && (
-            <Field label="Margins">
-              <Segmented
-                value={String(opts.margin)}
-                onChange={(m) => update({ margin: Number(m) })}
-                options={[
-                  { value: '0', label: 'None' },
-                  { value: '18', label: 'Narrow' },
-                  { value: '36', label: 'Normal' },
-                  { value: '72', label: 'Wide' },
-                ]}
-              />
-            </Field>
-          )}
+          <ImagePageFields size={opts.size} margin={opts.margin} onChange={update} />
           <Toggle checked={opts.ocr} onChange={(ocr) => update({ ocr })} label="Recognize text in scanned pages" />
           <p className="muted small create-hint">Makes scans searchable and lets you select their text. Runs on this device.</p>
         </>

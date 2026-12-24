@@ -363,6 +363,9 @@ export type Dialog =
   | { kind: 'signature'; target?: StampTarget }
   | { kind: 'watermark' }
   | { kind: 'pageNumbers' }
+  | { kind: 'bates' }
+  /** Work on many files at once; its files, steps and progress are in lib/batch/job. */
+  | { kind: 'batch' }
   | { kind: 'properties' }
   | { kind: 'save'; saveAs: boolean; reduce?: boolean }
   | { kind: 'password'; name: string; retry: boolean; resolve: (pw: string | null) => void }

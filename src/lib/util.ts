@@ -20,6 +20,29 @@ export function baseName(name: string) {
   return name.replace(/\.pdf$/i, '');
 }
 
+/** A file name without characters Windows or macOS refuse. */
+export function safeFileName(name: string, fallback = 'Part') {
+  return (
+    name
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/[. ]+$/, '')
+      .slice(0, 80) || fallback
+  );
+}
+
+/** Lets the page update between pieces of a long job. Unlike a timer, a message isn't slowed to one a second while the window is minimized. */
+export const nextTask = () =>
+  new Promise<void>((r) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      r();
+    };
+    port2.postMessage(null);
+  });
+
 export function formatBytes(n: number) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;

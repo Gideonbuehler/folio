@@ -203,6 +203,12 @@ export function getText(doc: SourceDoc, index: number, ocr?: OcrPage): Promise<T
   return ocr ? p.then((tc) => withOcr(tc, ocr)) : p;
 }
 
+/** Closes a document that was only opened to work on (batch runs), with everything kept for it. */
+export function releaseSource(doc: SourceDoc) {
+  for (let i = 0; i < doc.pdf.numPages; i++) textCache.delete(`${doc.id}:${i}`);
+  void doc.pdf.loadingTask.destroy();
+}
+
 export function textItems(tc: TextContent): TextItem[] {
   return tc.items.filter((it): it is TextItem => 'str' in it);
 }
